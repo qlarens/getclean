@@ -13,6 +13,7 @@ import ntpath
 import os
 import re
 
+from .i18n import tr
 from .models import Finding
 from .registry import UNINSTALL, decode_data, definitely_missing, digest, encode_data, executable, reg_text
 
@@ -45,7 +46,7 @@ def validate_key(meta):
     if (meta["hive"] != "HKEY_LOCAL_MACHINE" or meta.get("kind") != "software"
             or not 2 <= len(parts) <= MAX_DEPTH + 2 or parts[0] != SOFTWARE
             or any(not valid_segment(p) or p.casefold() in PROTECTED for p in parts[1:])):
-        raise ValueError("Разрешены только отдельные ключи приложений в HKLM\\SOFTWARE")
+        raise ValueError(tr("Разрешены только отдельные ключи приложений в HKLM\\SOFTWARE"))
 
 
 def tree_digest(tree):
@@ -121,18 +122,18 @@ def path_references(tree):
     references = []
     for relative, values in tree.items():
         if protected_values(values):
-            raise ValueError("Защищённый или общий компонент")
+            raise ValueError(tr("Защищённый или общий компонент"))
         for name, data, kind in values:
             name = identity(name)
             data = decode_data(data)
             if kind not in (1, 2, 7):
                 if name in DIRECTORIES | EXECUTABLES:
-                    raise ValueError("Неизвестный формат пути установки")
+                    raise ValueError(tr("Неизвестный формат пути установки"))
                 continue
             entries = data if kind == 7 else [data]
             for value in entries:
                 if not isinstance(value, str):
-                    raise ValueError("Неизвестный формат пути")
+                    raise ValueError(tr("Неизвестный формат пути"))
                 expanded = os.path.expandvars(value.strip())
                 exe = executable(expanded)
                 if not exe and "icon" in name:
@@ -144,14 +145,14 @@ def path_references(tree):
                     path = normalized_path(expanded)
                     role = "directory" if name in DIRECTORIES or not ntpath.splitext(ntpath.basename(path))[1] or expanded.endswith(("\\", "/")) else "file"
                 elif name in DIRECTORIES | EXECUTABLES:
-                    raise ValueError("Путь установки не является абсолютным")
+                    raise ValueError(tr("Путь установки не является абсолютным"))
                 else:
                     # Unknown environment variables cannot prove that a file is gone.
                     if re.search(r"%[^%]+%[\\/]", expanded):
-                        raise ValueError("Неизвестная переменная в пути")
+                        raise ValueError(tr("Неизвестная переменная в пути"))
                     continue
                 if name in EXECUTABLES and role != "exe":
-                    raise ValueError("Не удалось определить исполняемый файл")
+                    raise ValueError(tr("Не удалось определить исполняемый файл"))
                 if role == "directory" and shared_directory(name, path):
                     continue
                 references.append((relative, name, path, role))
@@ -177,7 +178,7 @@ def common_key(paths):
 
 class RegistryRemovalError(ValueError):
     def __init__(self, error, backup):
-        super().__init__(f"Удаление остановлено: {error}. Полная копия: {backup}. Восстановление доступно в истории.")
+        super().__init__(tr("Удаление остановлено: {0}. Полная копия: {1}. Восстановление доступно в истории.", error, backup))
         self.backup_path = backup
 
 
@@ -188,13 +189,13 @@ class SoftwareRegistry:
     def values(self, key):
         count = self.w.QueryInfoKey(key)[1]
         if count > 4096:
-            raise ValueError("Слишком много значений реестра")
+            raise ValueError(tr("Слишком много значений реестра"))
         values = []
         for index in range(count):
             name, data, kind = self.w.EnumValue(key, index)
             if (kind not in (0, 1, 2, 3, 4, 7, 11) or name.casefold() == "symboliclinkvalue"
                     or any(c in name for c in "\r\n\0")):
-                raise ValueError("Ссылка или неподдерживаемое значение реестра")
+                raise ValueError(tr("Ссылка или неподдерживаемое значение реестра"))
             values.append([name, encode_data(data), kind])
         return values
 
@@ -214,23 +215,23 @@ class SoftwareRegistry:
         def visit(key, relative, depth):
             nonlocal total
             if cancel is not None and cancel.is_set():
-                raise InterruptedError("Сканирование отменено")
+                raise InterruptedError(tr("Сканирование отменено"))
             if len(tree) >= MAX_KEYS or depth > MAX_DEPTH:
-                raise ValueError("Превышен лимит размера ветки реестра")
+                raise ValueError(tr("Превышен лимит размера ветки реестра"))
             before = self.w.QueryInfoKey(key)
             values = self.values(key)
             total += len(json.dumps(values, ensure_ascii=True))
             if total > MAX_BYTES:
-                raise ValueError("Превышен лимит размера копии реестра")
+                raise ValueError(tr("Превышен лимит размера копии реестра"))
             tree[relative] = values
             names = [self.w.EnumKey(key, i) for i in range(before[0])]
             for name in names:
                 if not valid_segment(name):
-                    raise ValueError("Недопустимое имя подраздела")
+                    raise ValueError(tr("Недопустимое имя подраздела"))
                 with self.w.OpenKey(key, name, OPEN_LINK, self.w.KEY_READ | mask) as child:
                     visit(child, relative + "\\" + name if relative else name, depth + 1)
             if self.w.QueryInfoKey(key) != before:
-                raise ValueError("Ключ изменился во время чтения")
+                raise ValueError(tr("Ключ изменился во время чтения"))
 
         with self.open(hive, path, mask) as root:
             visit(root, "", 0)
@@ -353,11 +354,11 @@ class SoftwareRegistry:
         paths, installed software, protected components or incomplete reads.
         """
         if inventory is None:
-            return False, "Список установленных приложений прочитан не полностью."
+            return False, tr("Список установленных приложений прочитан не полностью.")
         if any(p.casefold() in PROTECTED for relative in tree for p in relative.split("\\")):
-            return False, "Ветка содержит системный или защищённый подраздел."
+            return False, tr("Ветка содержит системный или защищённый подраздел.")
         if re.fullmatch(r"\{?[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\}?", key_name.split("\\")[1]):
-            return False, "Назначение служебного ключа с идентификатором не определено."
+            return False, tr("Назначение служебного ключа с идентификатором не определено.")
         try:
             refs = path_references(tree)
         except (TypeError, ValueError) as error:
@@ -371,7 +372,7 @@ class SoftwareRegistry:
             installed = {str(value) for name, value in record.items() if identity(name) in ("displayname", "publisher", "keyname")}
             if any(name_matches(a, b) for a in names for b in installed):
                 title = record.get("displayname") or record.get("publisher") or record.get("keyname", "")
-                return False, f"Совпадение с установленным приложением или издателем: {title}."
+                return False, tr("Совпадение с установленным приложением или издателем: {0}.", title)
             for value in record.values():
                 if not isinstance(value, str):
                     continue
@@ -379,17 +380,17 @@ class SoftwareRegistry:
                 if path:
                     path = normalized_path(path)
                     if any(path == p or child_path(path, p) or child_path(p, path) for _, _, p, _ in refs):
-                        return False, "Путь связан с зарегистрированным установленным приложением."
+                        return False, tr("Путь связан с зарегистрированным установленным приложением.")
         for _, _, path, _ in refs:
             if not definitely_missing(path):
-                return False, f"Путь существует или его отсутствие нельзя подтвердить: {path}."
+                return False, tr("Путь существует или его отсутствие нельзя подтвердить: {0}.", path)
         if not any(tree.values()):
-            return True, "Ключ и его подразделы пусты. Это не доказывает, что приложение удалено."
+            return True, tr("Ключ и его подразделы пусты. Это не доказывает, что приложение удалено.")
         if not refs:
-            return True, "Сохранились настройки без путей установки. Автоматически определить наличие приложения нельзя."
+            return True, tr("Сохранились настройки без путей установки. Автоматически определить наличие приложения нельзя.")
         if not any(role == "exe" for _, _, _, role in refs):
-            return True, "Указанные пути отсутствуют, но путь к исполняемому файлу не сохранён."
-        return True, "Указанные пути отсутствуют, но данных недостаточно для подтверждения удаления всего приложения."
+            return True, tr("Указанные пути отсутствуют, но путь к исполняемому файлу не сохранён.")
+        return True, tr("Указанные пути отсутствуют, но данных недостаточно для подтверждения удаления всего приложения.")
 
     def review_candidates(self, path, tree, inventory, cancel, automatic):
         covered = [p for p, _, _ in automatic]
@@ -437,7 +438,7 @@ class SoftwareRegistry:
         findings, notes = [], []
         inventory = self.inventory(cancel)
         if inventory is None:
-            return [], ["HKLM\\SOFTWARE: проверка пропущена — список установленных приложений прочитан не полностью или проверка отменена."]
+            return [], [tr("HKLM\\SOFTWARE: проверка пропущена — список установленных приложений прочитан не полностью или проверка отменена.")]
         w = self.w
         for view, mask in ((64, w.KEY_WOW64_64KEY), (32, w.KEY_WOW64_32KEY)):
             try:
@@ -447,10 +448,10 @@ class SoftwareRegistry:
                     if cancel.is_set():
                         return findings, notes
                     if not valid_segment(name) or name.casefold() in PROTECTED:
-                        notes.append(f"HKLM\\SOFTWARE\\{name}, {view} бит: системная или защищённая ветка.")
+                        notes.append(tr("HKLM\\SOFTWARE\\{0}, {1} бит: системная или защищённая ветка.", name, view))
                         continue
                     path = SOFTWARE + "\\" + name
-                    progress(0, 0, f"HKLM\\{path} · {view} бит")
+                    progress(0, 0, tr("HKLM\\{0} · {1} бит", path, view))
                     try:
                         tree = self.snapshot(w.HKEY_LOCAL_MACHINE, path, mask, cancel)
                         automatic = list(self.candidates(path, tree, inventory, cancel))
@@ -458,23 +459,23 @@ class SoftwareRegistry:
                             meta = {"hive": "HKEY_LOCAL_MACHINE", "key": key_name, "view": view, "kind": "software", "digest": tree_digest(snapshot), "key_count": len(snapshot)}
                             title = key_name.rsplit("\\", 1)[-1]
                             findings.append(Finding("registry", title, "HKEY_LOCAL_MACHINE\\" + key_name, kind="registry", registry=meta, selected=False,
-                                details=f"HKLM SOFTWARE · {view} бит · ключей: {len(snapshot)}. Отсутствуют папка {proof[0]} и файл {proof[1]}. Совпадений с установленными приложениями нет. Проверьте вручную."))
+                                details=tr("HKLM SOFTWARE · {0} бит · ключей: {1}. Отсутствуют папка {2} и файл {3}. Совпадений с установленными приложениями нет. Проверьте вручную.", view, len(snapshot), proof[0], proof[1])))
                         manual = list(self.review_candidates(path, tree, inventory, cancel, automatic)) if include_review else []
                         for key_name, snapshot, reason in manual:
                             meta = {"hive": "HKEY_LOCAL_MACHINE", "key": key_name, "view": view, "kind": "software", "digest": tree_digest(snapshot), "key_count": len(snapshot), "review_required": True}
                             title = key_name.rsplit("\\", 1)[-1]
                             findings.append(Finding("registry", title, "HKEY_LOCAL_MACHINE\\" + key_name, kind="registry", registry=meta, selected=False,
-                                details=f"Требует ручной проверки · {view} бит · ключей: {len(snapshot)}. {reason} Выбирайте запись только если знаете, что приложение удалено. Массовый выбор эту строку не отмечает."))
+                                details=tr("Требует ручной проверки · {0} бит · ключей: {1}. {2} Выбирайте запись только если знаете, что приложение удалено. Массовый выбор эту строку не отмечает.", view, len(snapshot), reason)))
                         if not any(p == path for p, _, _ in [*automatic, *manual]):
                             reviewable, reason = self.review_status(path, tree, inventory)
-                            suffix = " Включите «Ручная проверка», чтобы увидеть запись." if reviewable and not include_review else ""
-                            notes.append(f"HKLM\\{path}, {view} бит: {reason}{suffix}")
+                            suffix = tr(" Включите «Ручная проверка», чтобы увидеть запись.") if reviewable and not include_review else ""
+                            notes.append(tr("HKLM\\{0}, {1} бит: {2}{3}", path, view, reason, suffix))
                     except (OSError, ValueError, TypeError) as error:
-                        notes.append(f"HKLM\\{path}, {view} бит: ветка пропущена — {error}.")
+                        notes.append(tr("HKLM\\{0}, {1} бит: ветка пропущена — {2}.", path, view, error))
             except FileNotFoundError:
                 pass
             except (OSError, ValueError):
-                notes.append(f"Нет доступа к HKLM\\SOFTWARE, {view} бит.")
+                notes.append(tr("Нет доступа к HKLM\\SOFTWARE, {0} бит.", view))
         return findings, notes
 
     def remove(self, item, session, *, allow_unverified=False):
@@ -483,7 +484,7 @@ class SoftwareRegistry:
         self.check_ancestors(hive, path, mask, inventory)
         tree = self.snapshot(hive, path, mask)
         if tree_digest(tree) != item.registry["digest"]:
-            raise ValueError("Ключ изменился или больше не соответствует условиям очистки")
+            raise ValueError(tr("Ключ изменился или больше не соответствует условиям очистки"))
         self.check_removal(item, tree, inventory, allow_unverified)
         base = self.storage.root / "backups" / session / item.id
         backup = {**item.registry, "tree": tree, "label": item.label, "schema": 2}
@@ -507,7 +508,7 @@ class SoftwareRegistry:
                 self.check_ancestors(hive, path, mask, inventory)
                 current = self.snapshot(hive, path, mask)
                 if tree_digest(current) != tree_digest(remaining):
-                    raise ValueError("Ключ изменился после резервного копирования")
+                    raise ValueError(tr("Ключ изменился после резервного копирования"))
                 full = path + ("\\" + relative if relative else "")
                 # Only the exact backed-up leaf; DeleteKeyEx refuses unexpected children.
                 self.w.DeleteKeyEx(hive, full, mask, 0)
@@ -519,44 +520,44 @@ class SoftwareRegistry:
     def check_removal(self, item, tree, inventory, allow_unverified):
         if item.registry.get("review_required"):
             if not allow_unverified:
-                raise ValueError("Требуется явное подтверждение, что приложение удалено")
+                raise ValueError(tr("Требуется явное подтверждение, что приложение удалено"))
             allowed, reason = self.review_status(item.registry["key"], tree, inventory)
             if not allowed:
                 raise ValueError(reason)
         elif not self.evidence(item.registry["key"], tree, inventory):
-            raise ValueError("Ключ изменился или больше не соответствует условиям очистки")
+            raise ValueError(tr("Ключ изменился или больше не соответствует условиям очистки"))
 
     def check_ancestors(self, hive, path, mask, inventory):
         if inventory is None:
-            raise ValueError("Список установленных приложений прочитан не полностью")
+            raise ValueError(tr("Список установленных приложений прочитан не полностью"))
         parts = path.split("\\")
         for i in range(2, len(parts)):
             with self.open(hive, "\\".join(parts[:i]), mask) as parent:
                 if not self.ancestor_allows(self.values(parent), inventory):
-                    raise ValueError("Родительская ветка относится к установленному или защищённому компоненту")
+                    raise ValueError(tr("Родительская ветка относится к установленному или защищённому компоненту"))
 
     def restore(self, backup):
         hive, path, mask = self.cleaner._parts(backup)
         tree = backup["tree"]
         if not isinstance(tree, dict) or "" not in tree or len(tree) > MAX_KEYS or tree_digest(tree) != backup["digest"]:
-            raise ValueError("Резервная копия повреждена")
+            raise ValueError(tr("Резервная копия повреждена"))
         for relative, values in tree.items():
             parts = relative.split("\\") if relative else []
             if len(parts) > MAX_DEPTH or any(not valid_segment(p) for p in parts):
-                raise ValueError("Недопустимый путь в резервной копии")
+                raise ValueError(tr("Недопустимый путь в резервной копии"))
             if relative and relative.rpartition("\\")[0] not in tree:
-                raise ValueError("Неполная структура резервной копии")
+                raise ValueError(tr("Неполная структура резервной копии"))
             reg_text(backup["hive"], path, values)  # Validate all encodings before writing.
             if any(kind not in (0, 1, 2, 3, 4, 7, 11) or n.casefold() == "symboliclinkvalue" for n, _, kind in values):
-                raise ValueError("Недопустимое значение в резервной копии")
+                raise ValueError(tr("Недопустимое значение в резервной копии"))
         try:
             current = self.snapshot(hive, path, mask)
         except FileNotFoundError:
             current = {}
         if current and tree_digest(current) == tree_digest(tree):
-            raise ValueError("Запись уже существует. Восстановление не перезаписывает текущие данные.")
+            raise ValueError(tr("Запись уже существует. Восстановление не перезаписывает текущие данные."))
         if any(p not in tree or digest(v) != digest(tree[p]) for p, v in current.items()):
-            raise ValueError("Запись уже существует и отличается от копии. Восстановление не перезаписывает текущие данные.")
+            raise ValueError(tr("Запись уже существует и отличается от копии. Восстановление не перезаписывает текущие данные."))
         for relative in sorted(tree, key=lambda p: (p.count("\\") + bool(p), p)):
             if relative in current:
                 continue
@@ -566,7 +567,7 @@ class SoftwareRegistry:
                 # Recheck before creation; never merge values into an existing key.
                 try:
                     with self.w.OpenKey(parent, leaf, OPEN_LINK, self.w.KEY_READ | mask):
-                        raise ValueError("Ключ появился во время восстановления")
+                        raise ValueError(tr("Ключ появился во время восстановления"))
                 except FileNotFoundError:
                     pass
                 with self.w.CreateKeyEx(parent, leaf, 0, self.w.KEY_WRITE | mask) as key:

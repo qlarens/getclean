@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import stat
 
+from .i18n import tr
+
 
 def absolute(path: Path | str) -> Path:
     return Path(os.path.abspath(path))
@@ -58,7 +60,7 @@ def delete_file(path: Path, root: Path, stamp, *, directory: bool = False) -> No
     verified on the same handle that performs the deletion.
     """
     if os.name != "nt":
-        raise ValueError("Удаление поддерживается только в Windows")
+        raise ValueError(tr("Удаление поддерживается только в Windows"))
     import ctypes
     from ctypes import wintypes
     import msvcrt
@@ -103,13 +105,13 @@ def delete_file(path: Path, root: Path, stamp, *, directory: bool = False) -> No
             attributes = getattr(info, "st_file_attributes", 0)
             if directory:
                 if not stat.S_ISDIR(info.st_mode) or attributes & 0x400:
-                    raise ValueError("Это не обычная папка")
+                    raise ValueError(tr("Это не обычная папка"))
             elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or attributes & (0x400 | 0x10):
-                raise ValueError("Это не обычный файл")
+                raise ValueError(tr("Это не обычный файл"))
             if not directory and (stamp is None or (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) != tuple(stamp)):
-                raise ValueError("Объект изменился после сканирования")
+                raise ValueError(tr("Объект изменился после сканирования"))
             if not within(final_path(handle), real_root):
-                raise ValueError("Файл находится вне разрешённой папки")
+                raise ValueError(tr("Файл находится вне разрешённой папки"))
             delete = ctypes.c_ubyte(1)  # FILE_DISPOSITION_INFO.DeleteFile
             if not kernel.SetFileInformationByHandle(handle, 4, ctypes.byref(delete), 1):
                 raise ctypes.WinError(ctypes.get_last_error())

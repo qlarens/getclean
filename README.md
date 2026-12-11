@@ -1,12 +1,12 @@
 # GetClean
 
-[![Release](https://img.shields.io/github/v/release/qlarens/scleaner?style=for-the-badge&label=release)](https://github.com/qlarens/scleaner/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/qlarens/scleaner/total?style=for-the-badge)](https://github.com/qlarens/scleaner/releases)
+[![Release](https://img.shields.io/github/v/release/qlarens/getclean?style=for-the-badge&label=release)](https://github.com/qlarens/getclean/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/qlarens/getclean/total?style=for-the-badge)](https://github.com/qlarens/getclean/releases)
 [![License](https://img.shields.io/badge/license-CC%20BY--NC--ND%204.0-lightgrey?style=for-the-badge)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
-[![Windows](https://img.shields.io/badge/Windows-10%2F11_x64-0078D4?style=for-the-badge)](https://github.com/qlarens/scleaner/releases)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11_x64-0078D4?style=for-the-badge)](https://github.com/qlarens/getclean/releases)
 
-A Windows 10/11 cleaner with a WinUI 3 (Fluent) design. Local only, no telemetry. Formerly SCleaner; the interface is in Russian.
+A Windows 10/11 cleaner with a WinUI 3 (Fluent) design. Free, with every feature included. Local only, no telemetry. English and Russian interface. Formerly SCleaner.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-light.webp" alt="Home"></picture></p>
 
@@ -31,10 +31,11 @@ A Windows 10/11 cleaner with a WinUI 3 (Fluent) design. Local only, no telemetry
 - **History**: every cleanup, with registry backups you can restore.
 - **Safe**: passwords, cookies, bookmarks and sessions are never touched; leftovers are never preselected; the registry is backed up before changes. Files are deleted permanently.
 - **Fluent design**: light and dark themes, the Windows accent color, acrylic translucency on Windows 11 22H2+.
+- **Language**: English or Russian, following Windows by default (Settings → Language).
 
 ## Usage
 
-Download `GetClean.exe` from [Releases](https://github.com/qlarens/scleaner/releases) and run it. No installation; UAC asks for administrator rights. Data is kept in `%LOCALAPPDATA%\GetClean`.
+Download `GetClean.exe` from [Releases](https://github.com/qlarens/getclean/releases) and run it. No installation; UAC asks for administrator rights. Data is kept in `%LOCALAPPDATA%\GetClean`.
 
 ## Rule databases
 
@@ -63,4 +64,4 @@ python -m venv .venv
 
 ## License
 
-[CC BY-NC-ND 4.0](LICENSE). Dependencies, Fluent UI System Icons (MIT) and the bundled Winapp2 database (CC BY-SA 4.0) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). [Report a bug](https://github.com/qlarens/scleaner/issues).
+[CC BY-NC-ND 4.0](LICENSE). Dependencies, Fluent UI System Icons (MIT) and the bundled Winapp2 database (CC BY-SA 4.0) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). [Report a bug](https://github.com/qlarens/getclean/issues).

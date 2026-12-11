@@ -17,7 +17,8 @@ import re
 import stat
 
 from .catalog import GUID, Catalog, protected_name
-from .models import Finding
+from .i18n import language, tr
+from .models import Finding, number_text
 from .registry import executable
 from .safety import absolute, delete_file, excluded, fingerprint, has_link_ancestor, is_reparse
 from .software_registry import keys_match, name_key
@@ -242,7 +243,7 @@ def measure(folder: Path, cutoff: float, cancel=None):
     try:
         newest = os.stat(folder, follow_symlinks=False).st_mtime
     except OSError:
-        return None, "папка недоступна"
+        return None, tr("папка недоступна")
     stack = [folder]
     while stack:
         if cancel is not None and cancel.is_set():
@@ -255,30 +256,30 @@ def measure(folder: Path, cutoff: float, cancel=None):
                     name = entry.name.casefold()
                     suffix = ntpath.splitext(name)[1]
                     if is_reparse(info):
-                        return None, "внутри есть ссылка или точка подключения"
+                        return None, tr("внутри есть ссылка или точка подключения")
                     if stat.S_ISDIR(info.st_mode):
                         stack.append(entry.path)
                         newest = max(newest, info.st_mtime)
                         continue
                     if not stat.S_ISREG(info.st_mode) or suffix in BINARIES:
-                        return None, "внутри есть программные файлы — возможно, программа установлена без регистрации"
+                        return None, tr("внутри есть программные файлы — возможно, программа установлена без регистрации")
                     if suffix in SECRETS or name in SECRET_NAMES:
-                        return None, "внутри могут быть ключи, пароли или кошельки"
+                        return None, tr("внутри могут быть ключи, пароли или кошельки")
                     full = os.stat(entry.path, follow_symlinks=False)  # Link counts need a real stat on Windows.
                     if full.st_nlink > 1:
-                        return None, "внутри есть жёсткие ссылки"
+                        return None, tr("внутри есть жёсткие ссылки")
                     files += 1
                     size += full.st_size
                     newest = max(newest, full.st_mtime)
                     documents += suffix in DOCUMENTS
                     if newest > cutoff:
-                        return None, "внутри есть недавно изменённые файлы"
+                        return None, tr("внутри есть недавно изменённые файлы")
                     if files > MAX_FILES:
-                        return None, "слишком много файлов для надёжной проверки"
+                        return None, tr("слишком много файлов для надёжной проверки")
         except OSError:
-            return None, "часть папки недоступна"
+            return None, tr("часть папки недоступна")
     if newest > cutoff:
-        return None, "папка недавно изменялась"
+        return None, tr("папка недавно изменялась")
     return (files, size, newest, documents), ""
 
 
@@ -290,11 +291,11 @@ def scan(catalog: Catalog, inventory: Inventory, cutoff: float, exclusions, canc
                 return findings, notes
             if protected_name(folder.name) or excluded(folder, exclusions) or installed(inventory, folder):
                 continue
-            progress(0, 0, f"Остатки программ · {place}\\{folder.name}")
+            progress(0, 0, tr("Остатки программ · {0}\\{1}", place, folder.name))
             measured, reason = measure(folder, cutoff, cancel)
             if measured is None:
                 if reason:
-                    notes.append(f"{place}\\{folder.name}: не предложено — {reason}.")
+                    notes.append(tr("{0}\\{1}: не предложено — {2}.", place, folder.name, reason))
                 continue
             files, size, newest, documents = measured
             if not files:
@@ -303,12 +304,13 @@ def scan(catalog: Catalog, inventory: Inventory, cutoff: float, exclusions, canc
                 info = folder.stat(follow_symlinks=False)
             except OSError:
                 continue
-            details = (f"{place} · файлов: {files:,} · изменялась {datetime.fromtimestamp(newest):%d.%m.%Y}. ".replace(",", " ")
-                       + "Не найдено установленной программы с похожим именем, папкой, ярлыком, пакетом Store или процессом; "
-                       + "программных файлов внутри нет. ")
+            changed = datetime.fromtimestamp(newest).strftime("%Y-%m-%d" if language() == "en" else "%d.%m.%Y")
+            details = (tr("{0} · файлов: {1} · изменялась {2}. ", place, number_text(files), changed)
+                       + tr("Не найдено установленной программы с похожим именем, папкой, ярлыком, пакетом Store или процессом; ")
+                       + tr("программных файлов внутри нет. "))
             if documents:
-                details += f"Похоже, внутри есть документы, базы или сохранения ({documents}). "
-            details += "Удаление безвозвратно — выбирайте, только если программа удалена и её данные не нужны."
+                details += tr("Похоже, внутри есть документы, базы или сохранения ({0}). ", documents)
+            details += tr("Удаление безвозвратно — выбирайте, только если программа удалена и её данные не нужны.")
             findings.append(Finding("orphans", folder.name, str(folder), size, kind="tree", root=str(base),
                                     stamp=(info.st_dev, info.st_ino, size, files), selected=False, details=details))
     return findings, notes
@@ -319,15 +321,15 @@ def remove(catalog: Catalog, item: Finding, inventory: Inventory, cutoff: float,
     path, base = absolute(item.path), absolute(item.root)
     if (base not in {absolute(p) for p, _ in catalog.orphan_roots()} or path.parent != base or protected_name(path.name)
             or excluded(path, exclusions) or has_link_ancestor(path)):
-        raise ValueError("Папка защищена, исключена или содержит ссылку")
+        raise ValueError(tr("Папка защищена, исключена или содержит ссылку"))
     if installed(inventory, path):
-        raise ValueError("Папка относится к установленной программе")
+        raise ValueError(tr("Папка относится к установленной программе"))
     measured, reason = measure(path, cutoff, cancel)
     if measured is None:
-        raise ValueError(reason.capitalize() if reason else "Операция остановлена")
+        raise ValueError(reason.capitalize() if reason else tr("Операция остановлена"))
     info = path.stat(follow_symlinks=False)
     if item.stamp is None or (info.st_dev, info.st_ino, measured[1], measured[0]) != tuple(item.stamp):
-        raise ValueError("Содержимое папки изменилось после сканирования")
+        raise ValueError(tr("Содержимое папки изменилось после сканирования"))
     return remove_tree(path, base, cancel)
 
 
@@ -341,9 +343,9 @@ def remove_tree(path: Path, base: Path, cancel) -> int:
                 entries = list(listing)
             for entry in entries:
                 if cancel.is_set():
-                    raise ValueError("Операция остановлена, папка удалена частично")
+                    raise ValueError(tr("Операция остановлена, папка удалена частично"))
                 if is_reparse(entry.stat(follow_symlinks=False)):
-                    raise ValueError("Внутри появилась ссылка")
+                    raise ValueError(tr("Внутри появилась ссылка"))
                 child = Path(entry.path)
                 if entry.is_dir(follow_symlinks=False):
                     stack.append(child)

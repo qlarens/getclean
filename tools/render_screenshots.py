@@ -1,7 +1,7 @@
 """Render README screenshots of GetClean with sample data; nothing is scanned or deleted.
 
-    python tools/render_screenshots.py                     # docs/screenshots/*.webp, dark and light
-    python tools/render_screenshots.py --theme dark --pages home,cleanup
+    python tools/render_screenshots.py                     # docs/screenshots/*.webp, English, dark and light
+    python tools/render_screenshots.py --language ru --theme dark --pages home,cleanup
 
 The window is drawn over a sample desktop with the acrylic backdrop and a Windows 11
 style title bar, as it appears on Windows 11.
@@ -30,6 +30,7 @@ import getclean.app as app_module  # noqa: E402
 from getclean.fluent import backdrop  # noqa: E402
 from getclean.fluent import controls as ui  # noqa: E402
 from getclean.fluent.theme import font, rgba  # noqa: E402
+from getclean.i18n import set_language, tr  # noqa: E402
 from getclean.models import Finding, ScanResult  # noqa: E402
 from getclean.storage import Storage  # noqa: E402
 
@@ -45,7 +46,7 @@ def files(category, label, root, count, total, names, generator):
     weights = [generator.paretovariate(1.3) for _ in range(count)]
     scale = total / sum(weights)
     return [Finding(category, label, f"{root}\\{names(i)}", max(1, int(w * scale)), root=root,
-                    details="Кэш или временный файл · без восстановления") for i, w in enumerate(weights)]
+                    details=tr("Кэш или временный файл · без восстановления")) for i, w in enumerate(weights)]
 
 
 def sample_scan() -> ScanResult:
@@ -57,15 +58,15 @@ def sample_scan() -> ScanResult:
         ("browsers", "Google Chrome · Default", local + r"\Google\Chrome\User Data\Default\Cache", 2104, 842 * MB, cache),
         ("browsers", "Microsoft Edge · Default", local + r"\Microsoft\Edge\User Data\Default\Code Cache", 1186, 318 * MB, lambda i: f"js\\{i:016x}_0"),
         ("browsers", "Firefox · default-release", local + r"\Mozilla\Firefox\Profiles\x1y2z3.default-release\cache2", 806, 124 * MB, lambda i: f"entries\\{i:040X}"),
-        ("browsers", "Яндекс Браузер · Default", local + r"\Yandex\YandexBrowser\User Data\Default\GPUCache", 222, 56 * MB, lambda i: f"data_{i}"),
+        ("browsers", tr("Яндекс Браузер") + " · Default", local + r"\Yandex\YandexBrowser\User Data\Default\GPUCache", 222, 56 * MB, lambda i: f"data_{i}"),
         ("apps", "Telegram Desktop", PROFILE + r"\Roaming\Telegram Desktop\tdata\user_data\cache", 1210, 486 * MB, lambda i: f"{i % 16:x}\\{i:08x}"),
         ("apps", "Visual Studio Code", PROFILE + r"\Roaming\Code\Cache\Cache_Data", 941, 302 * MB, cache),
         ("apps", "Spotify", local + r"\Spotify\Data", 532, 228 * MB, lambda i: f"{i % 256:02x}\\{i:032x}.file"),
         ("apps", "Discord", PROFILE + r"\Roaming\discord\Cache\Cache_Data", 221, 110 * MB, cache),
-        ("temp", "Temp пользователя", local + r"\Temp", 3920, 812 * MB, lambda i: f"tmp{i:04X}.tmp"),
-        ("temp", "Temp Windows", r"C:\Windows\Temp", 730, 212 * MB, lambda i: f"{i:08x}.log"),
-        ("system", "Кэш шейдеров DirectX", local + r"\D3DSCache", 388, 146 * MB, lambda i: f"{i:016x}\\shader.idx"),
-        ("system", "Отчёты об ошибках Windows", r"C:\ProgramData\Microsoft\Windows\WER\ReportArchive", 164, 68 * MB, lambda i: f"AppCrash_{i:x}\\Report.wer"),
+        ("temp", tr("Временные файлы пользователя"), local + r"\Temp", 3920, 812 * MB, lambda i: f"tmp{i:04X}.tmp"),
+        ("temp", tr("Временные файлы Windows"), r"C:\Windows\Temp", 730, 212 * MB, lambda i: f"{i:08x}.log"),
+        ("system", tr("DirectX · кэш шейдеров"), local + r"\D3DSCache", 388, 146 * MB, lambda i: f"{i:016x}\\shader.idx"),
+        ("system", tr("Отчёты об ошибках Windows"), r"C:\ProgramData\Microsoft\Windows\WER\ReportArchive", 164, 68 * MB, lambda i: f"AppCrash_{i:x}\\Report.wer"),
         ("databases", "OBS Studio", PROFILE + r"\Roaming\obs-studio\logs", 31, 212 * MB, lambda i: f"2026-12-{1 + i % 9:02d} 1{i % 10}-00-00.txt"),
         ("databases", "Adobe Acrobat", local + r"\Adobe\Acrobat\DC\Cache", 18, 124 * MB, lambda i: f"AcroCef_{i}.dat"),
         ("databases", "Zoom", PROFILE + r"\Roaming\Zoom\logs", 10, 66 * MB, lambda i: f"zoom_{i}.log"),
@@ -73,22 +74,26 @@ def sample_scan() -> ScanResult:
         findings += files(category, label, root, count, total, names, generator)
     for finding in findings:
         finding.selected = finding.category != "databases"
-    return ScanResult(findings=findings, notes=["Discord запущен — часть кэша пропущена.", "Steam запущен — его кэш пропущен.",
-                                                "Файлы моложе 24 ч не предлагаются.", "Исключено папок: 2."])
+    skipped = "Пропущено: {0} — приложение работает или список процессов недоступен."
+    return ScanResult(findings=findings, notes=[tr(skipped, "Discord"), tr(skipped, "Steam"),
+                                                tr("{0}: правила реестра (RegKey) не применяются: {1}.", "winapp2.ini", 412),
+                                                tr("Недоступно: {0} ({1})", r"C:\ProgramData\Packages", "Access is denied")])
 
 
 def sample_leftovers() -> ScanResult:
     findings = [
         Finding("orphans", "OldEditor", PROFILE + r"\Roaming\OldEditor", 184 * MB, kind="tree", selected=False,
-                details="Нет записи удаления, ярлыков и процессов. Проверьте название."),
+                details=tr("Удаление безвозвратно — выбирайте, только если программа удалена и её данные не нужны.")),
         Finding("orphans", "GameLauncher", r"C:\ProgramData\GameLauncher", 96 * MB, kind="tree", selected=False,
-                details="Нет записи удаления, ярлыков и процессов. Проверьте название."),
+                details=tr("Удаление безвозвратно — выбирайте, только если программа удалена и её данные не нужны.")),
         Finding("registry", "PhotoTool 2.1", r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PhotoTool",
-                kind="registry", registry={"kind": "uninstall", "view": 64}, selected=False, details="Программа удаления отсутствует."),
+                kind="registry", registry={"kind": "uninstall", "view": 64}, selected=False,
+                details=tr("{0} бит · папка установки и деинсталлятор отсутствуют. Проверьте вручную.", 64)),
         Finding("registry", "VideoConverter", r"HKEY_LOCAL_MACHINE\SOFTWARE\VideoConverter", kind="registry", selected=False,
-                registry={"kind": "software", "view": 64, "key_count": 3, "review_required": True}, details="Нужна ручная проверка."),
-        Finding("empty", "Пустая папка приложения", PROFILE + r"\Local\FormerTool", kind="directory", selected=False),
-        Finding("empty", "Пустая папка приложения", PROFILE + r"\Roaming\Updater", kind="directory", selected=False),
+                registry={"kind": "software", "view": 64, "key_count": 3, "review_required": True},
+                details=tr("Ключ и его подразделы пусты. Это не доказывает, что приложение удалено.")),
+        Finding("empty", tr("Пустая папка приложения"), PROFILE + r"\Local\FormerTool", kind="directory", selected=False),
+        Finding("empty", tr("Пустая папка приложения"), PROFILE + r"\Roaming\Updater", kind="directory", selected=False),
     ]
     return ScanResult(findings=findings)
 
@@ -186,14 +191,14 @@ def on_desktop(window, dark, width, height, margin=(120, 72)) -> QPixmap:
     return result
 
 
-def build(theme: str, data: Path):
+def build(theme: str, data: Path, language: str):
     storage = Storage(data / theme)
-    storage.save_settings({**storage.read_settings(), "theme": theme, "accent_color": "system", "translucency": True})
+    storage.save_settings({**storage.read_settings(), "theme": theme, "accent_color": "system", "translucency": True, "language": language})
     seed_history(storage)
     window = app_module.MainWindow(storage)
     window.show()
     window.disk_path = "C:\\"
-    window.data_label.setText(r"Данные: C:\Users\User\AppData\Local\GetClean")
+    window.data_label.setText(tr("Данные: {0}", r"C:\Users\User\AppData\Local\GetClean"))
     window.scan_done("clean", sample_scan())
     window.scan_done("leftovers", sample_leftovers())
     window.refresh_rules_summary()
@@ -208,6 +213,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
     parser.add_argument("--theme", choices=("dark", "light", "both"), default="both")
+    parser.add_argument("--language", choices=("en", "ru"), default="en")
     parser.add_argument("--pages", default="home,cleanup,leftovers,settings")
     parser.add_argument("--size", default="1200x780")
     parser.add_argument("--format", choices=("png", "webp", "jpg"), default="webp")
@@ -218,6 +224,7 @@ def main():
         for name in ("segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "SegUIVar.ttf"):
             QFontDatabase.addApplicationFont(str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts" / name))
     application.setFont(font("body"))
+    set_language(args.language)
     # Show the app as on Windows 11: acrylic available, running elevated, on drive C:.
     backdrop.supported = lambda: True
     app_module.is_admin = lambda: True
@@ -228,7 +235,7 @@ def main():
     themes = ("dark", "light") if args.theme == "both" else (args.theme,)
     with tempfile.TemporaryDirectory() as data:
         for theme in themes:
-            window = build(theme, Path(data))
+            window = build(theme, Path(data), args.language)
             for name in args.pages.split(","):
                 window.select_page(PAGES[name])
                 path = args.out / f"{name}-{theme}.{args.format}"

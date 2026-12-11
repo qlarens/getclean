@@ -6,9 +6,6 @@ GetClean uses Python, Qt for Python (PySide6 Essentials and Shiboken6), Qt libra
 - PySide6 Essentials / Shiboken6 6.11.2: package metadata declares LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only. Source: https://code.qt.io/cgit/pyside/pyside-setup.git/ (tag v6.11.2).
 - Qt 6.11.2 Core / Gui / Widgets / Svg and platform/image plugins: open-source Qt licensing. Source: https://code.qt.io/cgit/qt/ and https://download.qt.io/archive/qt/6.11/6.11.2/submodules/ . Applicable component licenses are preserved with those sources.
 - psutil 7.2.2: BSD 3-Clause. Source: https://github.com/giampaolo/psutil/tree/release-7.2.2
-- cryptography 50.0.1: Apache-2.0 OR BSD-3-Clause. Source: https://github.com/pyca/cryptography/tree/50.0.1 . Used for Ed25519 license signature verification; wheel license texts are included in `licenses/cryptography`.
-- cffi 2.1.1: MIT No Attribution (with component notices). Source: https://github.com/python-cffi/cffi . Wheel license text is included in `licenses/cffi`.
-- pycparser 3.0: BSD 3-Clause. Source: https://github.com/eliben/pycparser . Wheel license text is included in `licenses/pycparser`.
 - PyInstaller 6.22.2: GPL with the PyInstaller bootloader distribution exception. Source: https://github.com/pyinstaller/pyinstaller/tree/v6.22.2
 - Winapp2.ini (version 261121, base "Non-CCleaner" flavor), © the Winapp2 project contributors: Creative Commons Attribution-ShareAlike 4.0 International. Source: https://github.com/MoscaDotTo/Winapp2 . Shipped unmodified as `getclean/databases/winapp2.ini`; the license text is included in `licenses/Winapp2-CC-BY-SA-4.0.txt`. The CC BY-SA 4.0 license applies to that file only, not to GetClean.
 - Fluent UI System Icons, © Microsoft Corporation: MIT. Source: https://github.com/microsoft/fluentui-system-icons . A subset of the SVG icons is included in `getclean/fluent/icons`; the license text is included in `licenses/FluentUI-System-Icons-MIT.txt`.

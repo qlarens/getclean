@@ -11,6 +11,7 @@ import time
 
 from . import leftovers
 from .catalog import Catalog, protected_name
+from .i18n import tr
 from .models import CleanResult, Finding, ScanResult
 from .registry import RegistryCleaner
 from .rules import DEFAULT_DATABASES, RuleLibrary
@@ -34,7 +35,7 @@ class Engine:
         loaded = self.rules.load(settings.get("databases", DEFAULT_DATABASES))
         for database in loaded:
             if database.error and notes is not None:
-                notes.append(f"{database.info.filename}: база не загружена — {database.error}.")
+                notes.append(tr("{0}: база не загружена — {1}.", database.info.filename, database.error))
         return [database for database in loaded if not database.error]
 
     def _walk(self, root: Path, cancel, exclusions, notes, recursive=True):
@@ -48,7 +49,7 @@ class Engine:
                 return
         except OSError as error:
             if len(notes) < 200:
-                notes.append(f"Недоступно: {root} ({error.strerror})")
+                notes.append(tr("Недоступно: {0} ({1})", root, error.strerror))
             return
         stack = [str(root)]
         while stack and not cancel.is_set():
@@ -71,7 +72,7 @@ class Engine:
                             yield entry.path, info
             except OSError as error:
                 if len(notes) < 200:
-                    notes.append(f"Недоступно: {folder} ({error.strerror})")
+                    notes.append(tr("Недоступно: {0} ({1})", folder, error.strerror))
 
     def scan(self, categories, settings, cancel=None, progress=None) -> ScanResult:
         cancel, progress = cancel or threading.Event(), progress or (lambda *args: None)
@@ -90,7 +91,7 @@ class Engine:
                 except OSError:
                     exists = True
                 if exists:
-                    result.notes.append(f"Пропущено: {target.label} — приложение работает или список процессов недоступен.")
+                    result.notes.append(tr("Пропущено: {0} — приложение работает или список процессов недоступен.", target.label))
                 continue
             progress(index, len(targets), target.label)
             for path, info in self._walk(target.root, cancel, exclusions, result.notes, target.recursive):
@@ -110,19 +111,20 @@ class Engine:
                 seen.add(identity)
                 result.findings.append(Finding(target.category, target.label, path, full.st_size,
                     root=str(target.root), stamp=(full.st_dev, full.st_ino, full.st_size, full.st_mtime_ns),
-                    processes=target.processes, selected=target.selected, details=target.details))
+                    processes=target.processes, selected=target.selected,
+                    details=target.details or tr("Кэш или временный файл · без восстановления")))
                 if len(result.findings) >= MAX_FINDINGS:
-                    result.notes.append("Достигнут лимит 250 000 объектов. После очистки повторите сканирование.")
+                    result.notes.append(tr("Достигнут лимит 250 000 объектов. После очистки повторите сканирование."))
                     result.cancelled = cancel.is_set()
                     return result
                 if len(result.findings) % 1000 == 0:
-                    progress(index, len(targets), f"{target.label} · найдено {len(result.findings):,}")
+                    progress(index, len(targets), tr("{0} · найдено {1:,}", target.label, len(result.findings)))
         if "orphans" in categories and not cancel.is_set():
-            progress(0, 0, "Собираем сведения об установленных программах")
+            progress(0, 0, tr("Собираем сведения об установленных программах"))
             inventory = self.inventory_provider(cancel)
             if inventory is None:
                 if not cancel.is_set():
-                    result.notes.append("Папки программ: проверка пропущена — список установленных программ прочитан не полностью.")
+                    result.notes.append(tr("Папки программ: проверка пропущена — список установленных программ прочитан не полностью."))
             else:
                 items, notes = leftovers.scan(self.catalog, inventory, cutoff, exclusions, cancel, progress)
                 result.findings.extend(items)
@@ -136,9 +138,9 @@ class Engine:
                         continue
                     try:
                         if path.stat().st_mtime <= cutoff and not any(path.iterdir()):
-                            result.findings.append(Finding("empty", "Пустая папка приложения", str(path), kind="directory",
+                            result.findings.append(Finding("empty", tr("Пустая папка приложения"), str(path), kind="directory",
                                 root=str(root), stamp=fingerprint(path), selected=False,
-                                details="Папка пуста; это не доказывает удаление приложения. Проверьте название."))
+                                details=tr("Папка пуста; это не доказывает удаление приложения. Проверьте название.")))
                     except OSError:
                         pass
         if "registry" in categories and not cancel.is_set():
@@ -147,7 +149,7 @@ class Engine:
             result.notes.extend(notes)
         result.notes = list(dict.fromkeys(result.notes))
         result.cancelled = cancel.is_set()
-        progress(len(targets), len(targets), "Сканирование завершено")
+        progress(len(targets), len(targets), tr("Сканирование завершено"))
         return result
 
     def clean(self, findings, settings, cancel=None, progress=None, *, confirmed_registry_ids=()) -> CleanResult:
@@ -186,42 +188,42 @@ class Engine:
                     try:
                         identity = (item.kind, item.path, item.registry.get("view") if item.kind == "registry" else None)
                         if identity in completed:
-                            raise ValueError("Повторяющийся объект")
+                            raise ValueError(tr("Повторяющийся объект"))
                         completed.add(identity)
                         if item.kind == "registry":
                             result.backups.append(self.registry.remove(item, session, allow_unverified=item.id in confirmed_registry_ids))
                         elif item.kind == "tree":
                             if item.id not in confirmed_registry_ids:
-                                raise ValueError("Требуется подтверждение, что программа удалена")
+                                raise ValueError(tr("Требуется подтверждение, что программа удалена"))
                             if inventory is None:
-                                raise ValueError("Список установленных программ прочитан не полностью")
+                                raise ValueError(tr("Список установленных программ прочитан не полностью"))
                             freed = leftovers.remove(self.catalog, item, inventory, cutoff, exclusions, cancel)
                             result.freed += freed
                         else:
                             path, root = absolute(item.path), absolute(item.root)
                             if not allowed(path, root) or excluded(path, exclusions):
-                                raise ValueError("Путь защищён, исключён или содержит ссылку")
+                                raise ValueError(tr("Путь защищён, исключён или содержит ссылку"))
                             if item.stamp is None or fingerprint(path) != tuple(item.stamp):
-                                raise ValueError("Объект изменился после сканирования")
+                                raise ValueError(tr("Объект изменился после сканирования"))
                             if path.stat().st_mtime > cutoff:
-                                raise ValueError("Объект используется недавно")
+                                raise ValueError(tr("Объект используется недавно"))
                             if item.kind == "file":
                                 candidates = targets.get((os.path.normcase(str(root)), item.category), [])
                                 target = next((t for t in candidates if t.matches(str(path))), None)
                                 if target is None:
-                                    raise ValueError("Путь не входит в список разрешённых кэшей")
+                                    raise ValueError(tr("Путь не входит в список разрешённых кэшей"))
                                 if time.monotonic() - process_time > 1:
                                     processes, process_time = self.process_provider(), time.monotonic()
                                 if target.processes and (processes is None or processes.intersection(target.processes)):
-                                    raise ValueError("Приложение запущено; закройте его и повторите сканирование")
+                                    raise ValueError(tr("Приложение запущено; закройте его и повторите сканирование"))
                                 delete_file(path, root, item.stamp)
                                 result.freed += item.size
                             elif item.kind == "directory":
                                 if root not in empty_roots or path.parent != root or protected_name(path.name):
-                                    raise ValueError("Папка защищена")
+                                    raise ValueError(tr("Папка защищена"))
                                 path.rmdir()  # Atomic empty-directory removal; never recursive.
                             else:
-                                raise ValueError("Неизвестный тип объекта")
+                                raise ValueError(tr("Неизвестный тип объекта"))
                         result.removed += 1
                         audit.write(json.dumps({"path": item.path, "kind": item.kind, "bytes": freed, "status": "removed",
                             "registry_view": item.registry.get("view"), "user_confirmed_uninstall": item.id in confirmed_registry_ids}, ensure_ascii=False) + "\n")
@@ -239,14 +241,14 @@ class Engine:
             record.update(asdict(result))
             record["status"] = "cancelled" if result.cancelled else "complete" if finished_normally else "failed"
             self.storage.write_json(history_path, record)
-        progress(len(chosen), len(chosen), "Очистка завершена")
+        progress(len(chosen), len(chosen), tr("Очистка завершена"))
         return result
 
     def large_files(self, root, settings, cancel=None, progress=None) -> ScanResult:
         cancel, progress = cancel or threading.Event(), progress or (lambda *args: None)
         root, result = absolute(root), ScanResult()
         if not root.is_dir() or has_link_ancestor(root):
-            raise ValueError("Выберите доступную папку без символических ссылок")
+            raise ValueError(tr("Выберите доступную папку без символических ссылок"))
         threshold = max(10, settings.get("large_mb", 500)) * 1024 * 1024
         for index, (path, info) in enumerate(self._walk(root, cancel, settings.get("exclusions", []), result.notes)):
             try:
@@ -256,11 +258,11 @@ class Engine:
                 continue
             if info.st_size >= threshold:
                 result.findings.append(Finding("large", os.path.basename(path), path, info.st_size, kind="large", selected=False,
-                                               details="Обзор места на диске · откройте расположение файла для управления"))
+                                               details=tr("Обзор места на диске · откройте расположение файла для управления")))
             if index % 500 == 0:
-                progress(0, 0, f"Проверено файлов: {index:,}")
+                progress(0, 0, tr("Проверено файлов: {0:,}", index))
             if len(result.findings) >= MAX_FINDINGS:
-                result.notes.append("Достигнут лимит результатов. Выберите папку меньшего размера.")
+                result.notes.append(tr("Достигнут лимит результатов. Выберите папку меньшего размера."))
                 break
         result.findings.sort(key=lambda f: f.size, reverse=True)
         result.cancelled = cancel.is_set()

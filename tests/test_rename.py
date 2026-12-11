@@ -1,4 +1,4 @@
-"""GetClean was called SCleaner: data, backups and test licenses of the old name keep working."""
+"""GetClean was called SCleaner: data and backups of the old name keep working."""
 import json
 from pathlib import Path
 import tempfile

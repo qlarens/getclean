@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import stat
 
+from .i18n import tr
 from .models import Target
 from .safety import absolute, has_link_ancestor, is_reparse, known_folder, within, windows_directory
 
@@ -20,6 +21,14 @@ CATEGORIES = {
     "databases": ("Базы правил", "winapp2.ini и другие базы: кэши и журналы тысяч программ. Находки выбираются вручную.", "database"),
 }
 DEFAULT_CATEGORIES = ["browsers", "apps", "temp", "system", "databases"]
+
+
+def category_info(key: str, fallback: str = "Другое") -> tuple[str, str, str]:
+    """(title, description, glyph) of a category in the interface language."""
+    title, description, glyph = CATEGORIES.get(key, (fallback, "", "document"))
+    return tr(title), tr(description) if description else "", glyph
+
+
 LEFTOVER_CATEGORIES = ["orphans", "registry", "empty"]
 
 KNOWN_FOLDERS = {
@@ -217,6 +226,7 @@ class Catalog:
         for category, label, relative, process in CHROMIUM:
             if local is None:
                 continue
+            label = tr(label)  # Яндекс Браузер → Yandex Browser
             root = local / relative
             for profile in self.children(root):
                 if profile.name in ("Default", "Guest Profile") or profile.name.startswith("Profile "):
@@ -224,7 +234,7 @@ class Catalog:
                         add(category, f"{label} · {profile.name}", profile, cache, (process,))
             for cache in CHROMIUM_SHARED:
                 add(category, label, root, cache, (process,))
-            add("system", f"{label} · отчёты о сбоях", root, "Crashpad/reports", (process,), pattern="*.dmp")
+            add("system", tr("{0} · отчёты о сбоях", label), root, "Crashpad/reports", (process,), pattern="*.dmp")
         for label, relative in [("Opera", "Opera Software/Opera Stable"), ("Opera GX", "Opera Software/Opera GX Stable"),
                                 ("Opera Beta", "Opera Software/Opera Next"), ("Opera Developer", "Opera Software/Opera Developer")]:
             for base in (local, roaming):
@@ -239,75 +249,75 @@ class Catalog:
                 for profile in self.children(local / relative):
                     for cache in GECKO_CACHES:
                         add(category, f"{label} · {profile.name}", profile, cache, (process,))
-        add("browsers", "Internet Explorer и WinINet", local, "Microsoft/Windows/INetCache")
+        add("browsers", tr("Internet Explorer и WinINet"), local, "Microsoft/Windows/INetCache")
 
         for label, relative, process in ELECTRON:
             for cache in ELECTRON_CACHES:
                 add("apps", label, roaming, f"{relative}/{cache}", (process,))
-        add("apps", "Spotify · сетевой кэш", local, "Spotify/Browser/Cache", ("spotify.exe",))
-        add("apps", "Spotify · кэш музыки", local, "Spotify/Data", ("spotify.exe",))
-        add("apps", "Steam · веб-кэш", local, "Steam/htmlcache", ("steam.exe", "steamwebhelper.exe"))
+        add("apps", tr("Spotify · сетевой кэш"), local, "Spotify/Browser/Cache", ("spotify.exe",))
+        add("apps", tr("Spotify · кэш музыки"), local, "Spotify/Data", ("spotify.exe",))
+        add("apps", tr("Steam · веб-кэш"), local, "Steam/htmlcache", ("steam.exe", "steamwebhelper.exe"))
         for cache in ("webcache", "webcache_4147", "webcache_4430"):
             add("apps", "Epic Games Launcher", local, f"EpicGamesLauncher/Saved/{cache}", ("epicgameslauncher.exe",))
-        add("apps", "Battle.net · кэш браузера", local, "Battle.net/BrowserCaches", ("battle.net.exe", "agent.exe"))
-        add("apps", "GOG Galaxy · веб-кэш", self.programdata, "GOG.com/Galaxy/webcache", ("galaxyclient.exe",))
+        add("apps", tr("Battle.net · кэш браузера"), local, "Battle.net/BrowserCaches", ("battle.net.exe", "agent.exe"))
+        add("apps", tr("GOG Galaxy · веб-кэш"), self.programdata, "GOG.com/Galaxy/webcache", ("galaxyclient.exe",))
         for cache in ("cache", "media_cache"):
-            add("apps", "Telegram · кэш медиа", roaming, f"Telegram Desktop/tdata/user_data/{cache}", ("telegram.exe",))
+            add("apps", tr("Telegram · кэш медиа"), roaming, f"Telegram Desktop/tdata/user_data/{cache}", ("telegram.exe",))
         for cache in ("Media Cache Files", "Media Cache"):
-            add("apps", "Adobe · кэш медиа", roaming, f"Adobe/Common/{cache}", ADOBE)
-        add("apps", "pip · кэш пакетов", local, "pip/Cache", ("python.exe", "pip.exe"))
-        add("apps", "npm · кэш пакетов", local, "npm-cache", ("node.exe",))
-        add("apps", "Yarn · кэш пакетов", local, "Yarn/Cache", ("node.exe",))
-        add("apps", "NuGet · HTTP-кэш", local, "NuGet/v3-cache", DOTNET)
-        add("apps", "NuGet · кэш плагинов", local, "NuGet/plugins-cache", DOTNET)
-        add("apps", "Go · кэш сборки", local, "go-build", ("go.exe",))
-        add("apps", "Composer · кэш пакетов", local, "Composer", ("php.exe",))
-        add("apps", "Electron · кэш загрузок", local, "electron/Cache", ("node.exe",))
-        add("apps", "electron-builder · кэш", local, "electron-builder/Cache", ("node.exe",))
-        add("apps", "Unity · кэш пакетов", local, "Unity/cache", ("unity.exe", "unity hub.exe"))
-        add("apps", "Cargo · архивы пакетов", self.profile, ".cargo/registry/cache", ("cargo.exe", "rustc.exe"))
-        add("apps", "Gradle · кэш сборок", self.profile, ".gradle/caches", ("java.exe", "javaw.exe", "studio64.exe", "idea64.exe"),
-            selected=False, details="Загруженные зависимости и результаты сборок Gradle · выбирается вручную. Следующая сборка скачает их заново.")
+            add("apps", tr("Adobe · кэш медиа"), roaming, f"Adobe/Common/{cache}", ADOBE)
+        add("apps", tr("pip · кэш пакетов"), local, "pip/Cache", ("python.exe", "pip.exe"))
+        add("apps", tr("npm · кэш пакетов"), local, "npm-cache", ("node.exe",))
+        add("apps", tr("Yarn · кэш пакетов"), local, "Yarn/Cache", ("node.exe",))
+        add("apps", tr("NuGet · HTTP-кэш"), local, "NuGet/v3-cache", DOTNET)
+        add("apps", tr("NuGet · кэш плагинов"), local, "NuGet/plugins-cache", DOTNET)
+        add("apps", tr("Go · кэш сборки"), local, "go-build", ("go.exe",))
+        add("apps", tr("Composer · кэш пакетов"), local, "Composer", ("php.exe",))
+        add("apps", tr("Electron · кэш загрузок"), local, "electron/Cache", ("node.exe",))
+        add("apps", tr("electron-builder · кэш"), local, "electron-builder/Cache", ("node.exe",))
+        add("apps", tr("Unity · кэш пакетов"), local, "Unity/cache", ("unity.exe", "unity hub.exe"))
+        add("apps", tr("Cargo · архивы пакетов"), self.profile, ".cargo/registry/cache", ("cargo.exe", "rustc.exe"))
+        add("apps", tr("Gradle · кэш сборок"), self.profile, ".gradle/caches", ("java.exe", "javaw.exe", "studio64.exe", "idea64.exe"),
+            selected=False, details=tr("Загруженные зависимости и результаты сборок Gradle · выбирается вручную. Следующая сборка скачает их заново."))
         self._discover(add)
 
-        add("temp", "Временные файлы пользователя", local, "Temp")
-        add("temp", "Временные файлы Windows", windows, "Temp")
+        add("temp", tr("Временные файлы пользователя"), local, "Temp")
+        add("temp", tr("Временные файлы Windows"), windows, "Temp")
         temp = self.temp_root()
         if temp is not None:
-            add("temp", "Временные файлы · %TEMP%", temp, "")
-        add("temp", "Установщики Squirrel · временные", local, "SquirrelTemp")
-        add("temp", "Windows · Prefetch (по выбору)", windows, "Prefetch", pattern="*.pf", selected=False,
-            details="Кэш запуска приложений · требуется выбор для очистки. После удаления первые запуски могут быть медленнее; Windows создаст кэш заново.")
+            add("temp", tr("Временные файлы · %TEMP%"), temp, "")
+        add("temp", tr("Установщики Squirrel · временные"), local, "SquirrelTemp")
+        add("temp", tr("Windows · Prefetch (по выбору)"), windows, "Prefetch", pattern="*.pf", selected=False,
+            details=tr("Кэш запуска приложений · требуется выбор для очистки. После удаления первые запуски могут быть медленнее; Windows создаст кэш заново."))
         if local is not None:
             for package in self.children(local / "Packages"):
                 for relative in ("TempState", "AC/Temp", "AC/INetCache"):
                     if (package / relative).is_dir():
                         add("temp", "Store · " + package.name.split("_")[0], package, relative)
 
-        add("system", "Дампы сбоев приложений", local, "CrashDumps", pattern="*.dmp")
-        for base, suffix in ((local, ""), (self.programdata, " · все пользователи")):
-            add("system", "Отчёты об ошибках Windows" + suffix, base, "Microsoft/Windows/WER/ReportArchive")
-            add("system", "Очередь отчётов об ошибках" + suffix, base, "Microsoft/Windows/WER/ReportQueue")
-        add("system", "Windows · мини-дампы", windows, "Minidump", pattern="*.dmp")
-        add("system", "Windows · отчёты ядра", windows, "LiveKernelReports", pattern="*.dmp")
-        add("system", "Удалённый рабочий стол · кэш", local, "Microsoft/Terminal Server Client/Cache", ("mstsc.exe",))
-        add("system", "DirectX · кэш шейдеров", local, "D3DSCache")
-        add("system", "NVIDIA · кэш DirectX", local, "NVIDIA/DXCache")
-        add("system", "NVIDIA · кэш OpenGL", local, "NVIDIA/GLCache")
-        add("system", "NVIDIA · кэш DirectX", self.locallow, "NVIDIA/PerDriverVersion/DXCache")
-        add("system", "NVIDIA · кэш OpenGL", self.locallow, "NVIDIA/PerDriverVersion/GLCache")
-        add("system", "NVIDIA · кэш шейдеров", local, "NVIDIA Corporation/NV_Cache")
-        add("system", "NVIDIA · кэш шейдеров", self.programdata, "NVIDIA Corporation/NV_Cache")
-        add("system", "AMD · кэш DirectX", local, "AMD/DxCache")
-        add("system", "AMD · кэш DXC", local, "AMD/DxcCache")
-        add("system", "AMD · кэш OpenGL", local, "AMD/GLCache")
-        add("system", "AMD · кэш Vulkan", local, "AMD/VkCache")
-        add("system", "Intel · кэш шейдеров", local, "Intel/ShaderCache")
-        add("system", "Центр обновления · загрузки (по выбору)", windows, "SoftwareDistribution/Download", selected=False,
-            details="Скачанные обновления Windows · требуется выбор. Незавершённые обновления будут загружены заново.")
-        add("system", "Оптимизация доставки (по выбору)", windows,
+        add("system", tr("Дампы сбоев приложений"), local, "CrashDumps", pattern="*.dmp")
+        for base, suffix in ((local, ""), (self.programdata, tr(" · все пользователи"))):
+            add("system", tr("Отчёты об ошибках Windows") + suffix, base, "Microsoft/Windows/WER/ReportArchive")
+            add("system", tr("Очередь отчётов об ошибках") + suffix, base, "Microsoft/Windows/WER/ReportQueue")
+        add("system", tr("Windows · мини-дампы"), windows, "Minidump", pattern="*.dmp")
+        add("system", tr("Windows · отчёты ядра"), windows, "LiveKernelReports", pattern="*.dmp")
+        add("system", tr("Удалённый рабочий стол · кэш"), local, "Microsoft/Terminal Server Client/Cache", ("mstsc.exe",))
+        add("system", tr("DirectX · кэш шейдеров"), local, "D3DSCache")
+        add("system", tr("NVIDIA · кэш DirectX"), local, "NVIDIA/DXCache")
+        add("system", tr("NVIDIA · кэш OpenGL"), local, "NVIDIA/GLCache")
+        add("system", tr("NVIDIA · кэш DirectX"), self.locallow, "NVIDIA/PerDriverVersion/DXCache")
+        add("system", tr("NVIDIA · кэш OpenGL"), self.locallow, "NVIDIA/PerDriverVersion/GLCache")
+        add("system", tr("NVIDIA · кэш шейдеров"), local, "NVIDIA Corporation/NV_Cache")
+        add("system", tr("NVIDIA · кэш шейдеров"), self.programdata, "NVIDIA Corporation/NV_Cache")
+        add("system", tr("AMD · кэш DirectX"), local, "AMD/DxCache")
+        add("system", tr("AMD · кэш DXC"), local, "AMD/DxcCache")
+        add("system", tr("AMD · кэш OpenGL"), local, "AMD/GLCache")
+        add("system", tr("AMD · кэш Vulkan"), local, "AMD/VkCache")
+        add("system", tr("Intel · кэш шейдеров"), local, "Intel/ShaderCache")
+        add("system", tr("Центр обновления · загрузки (по выбору)"), windows, "SoftwareDistribution/Download", selected=False,
+            details=tr("Скачанные обновления Windows · требуется выбор. Незавершённые обновления будут загружены заново."))
+        add("system", tr("Оптимизация доставки (по выбору)"), windows,
             "ServiceProfiles/NetworkService/AppData/Local/Microsoft/Windows/DeliveryOptimization/Cache", selected=False,
-            details="Кэш раздачи обновлений между компьютерами · требуется выбор. Windows заполнит его заново при необходимости.")
+            details=tr("Кэш раздачи обновлений между компьютерами · требуется выбор. Windows заполнит его заново при необходимости."))
         if databases:
             from .rules import Resolver
             resolver = Resolver(self, **self.rule_options)
@@ -326,13 +336,13 @@ class Catalog:
                     name = folder.name if app == folder else f"{folder.name} / {app.name}"
                     if (app / "Cache" / "Cache_Data").is_dir() or ((app / "Code Cache").is_dir() and (app / "GPUCache").is_dir()):
                         for cache in CHROMIUM_CACHES:
-                            add("apps", name + " · кэш", app, cache, processes)
+                            add("apps", name + tr(" · кэш"), app, cache, processes)
                     if (app / "Crashpad" / "reports").is_dir():
-                        add("system", name + " · отчёты о сбоях", app, "Crashpad/reports", processes, pattern="*.dmp")
+                        add("system", name + tr(" · отчёты о сбоях"), app, "Crashpad/reports", processes, pattern="*.dmp")
                 if base == self.local and (folder / "Update.exe").is_file() and (folder / "packages").is_dir():
-                    add("apps", folder.name + " · пакеты обновлений", folder, "packages", (*process_guess(folder.name), "update.exe"),
+                    add("apps", folder.name + tr(" · пакеты обновлений"), folder, "packages", (*process_guess(folder.name), "update.exe"),
                         pattern="*.nupkg", selected=False,
-                        details="Полные пакеты обновлений Squirrel · выбираются вручную. Следующее обновление скачает пакет заново.")
+                        details=tr("Полные пакеты обновлений Squirrel · выбираются вручную. Следующее обновление скачает пакет заново."))
 
     def empty_roots(self) -> list[Path]:
         return [p for p in (self.local, self.roaming, self.locallow) if p is not None]

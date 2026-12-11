@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import stat
 
+from .i18n import tr
 from .models import Finding
 from .safety import has_link_ancestor, within
 
@@ -91,7 +92,7 @@ def reg_text(hive: str, key: str, values: list) -> str:
             elif isinstance(data, bytes):
                 blob = data
             else:
-                raise ValueError("Неподдерживаемый тип значения реестра")
+                raise ValueError(tr("Неподдерживаемый тип значения реестра"))
             tag = "hex" if kind == 3 else f"hex({kind:x})"
             rendered = tag + ":" + ",".join(f"{byte:02x}" for byte in blob)
         lines.append(prefix + "=" + rendered)
@@ -110,19 +111,19 @@ class RegistryCleaner:
         w = self.api
         hive_name, key, view = meta["hive"], meta["key"], meta["view"]
         if hive_name not in ("HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE") or view not in (32, 64):
-            raise ValueError("Недопустимая ветка реестра")
+            raise ValueError(tr("Недопустимая ветка реестра"))
         if meta.get("kind") == "software":
             from .software_registry import validate_key
             validate_key(meta)
         elif not key.startswith(UNINSTALL + "\\") or "\\" in key[len(UNINSTALL) + 1:] or not key[len(UNINSTALL) + 1:]:
-            raise ValueError("Разрешены только отдельные записи удаления приложений")
+            raise ValueError(tr("Разрешены только отдельные записи удаления приложений"))
         return getattr(w, hive_name), key, w.KEY_WOW64_64KEY if view == 64 else w.KEY_WOW64_32KEY
 
     def _read(self, key):
         w = self.api
         child_count, value_count, _ = w.QueryInfoKey(key)
         if child_count:
-            raise ValueError("Запись содержит вложенные ключи")
+            raise ValueError(tr("Запись содержит вложенные ключи"))
         return [[name, encode_data(data), kind] for name, data, kind in (w.EnumValue(key, i) for i in range(value_count))]
 
     @staticmethod
@@ -141,7 +142,7 @@ class RegistryCleaner:
 
     def scan(self, cancel, progress, *, include_review=False) -> tuple[list[Finding], list[str]]:
         if self.api is None:
-            return [], ["Реестр доступен только в Windows."]
+            return [], [tr("Реестр доступен только в Windows.")]
         w, findings, notes, seen = self.api, [], [], set()
         for hive_name in ("HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE"):
             for view, mask in ((64, w.KEY_WOW64_64KEY), (32, w.KEY_WOW64_32KEY)):
@@ -162,14 +163,14 @@ class RegistryCleaner:
                                 title = next(data for n, data, _ in values if n.casefold() == "displayname")
                                 meta = {"hive": hive_name, "key": UNINSTALL + "\\" + name, "view": view, "digest": signature}
                                 findings.append(Finding("registry", title, hive_name + "\\" + meta["key"], kind="registry", registry=meta, selected=False,
-                                    details=f"{view} бит · папка установки и деинсталлятор отсутствуют. Проверьте вручную."))
+                                    details=tr("{0} бит · папка установки и деинсталлятор отсутствуют. Проверьте вручную.", view)))
                             except (OSError, ValueError, TypeError):
                                 continue
                 except FileNotFoundError:
                     pass
                 except OSError:
-                    notes.append(f"Нет доступа к {hive_name}, {view} бит.")
-                progress(0, 0, f"Реестр · {hive_name} · {view} бит")
+                    notes.append(tr("Нет доступа к {0}, {1} бит.", hive_name, view))
+                progress(0, 0, tr("Реестр · {0} · {1} бит", hive_name, view))
         if not cancel.is_set():
             from .software_registry import SoftwareRegistry
             software, software_notes = SoftwareRegistry(self).scan(cancel, progress, include_review=include_review)
@@ -179,7 +180,7 @@ class RegistryCleaner:
 
     def remove(self, item: Finding, session: str, *, allow_unverified=False) -> str:
         if self.api is None:
-            raise ValueError("Реестр недоступен")
+            raise ValueError(tr("Реестр недоступен"))
         if item.registry.get("kind") == "software":
             from .software_registry import SoftwareRegistry
             return SoftwareRegistry(self).remove(item, session, allow_unverified=allow_unverified)
@@ -188,7 +189,7 @@ class RegistryCleaner:
         with w.OpenKey(hive, key_name, 0, w.KEY_READ | mask) as key:
             values = self._read(key)
         if digest(values) != item.registry["digest"] or not self.candidate(values):
-            raise ValueError("Запись изменилась после сканирования")
+            raise ValueError(tr("Запись изменилась после сканирования"))
         base = self.storage.root / "backups" / session / item.id
         backup = {**item.registry, "values": values, "label": item.label}
         self.storage.write_json(base.with_suffix(".json"), backup)
@@ -197,7 +198,7 @@ class RegistryCleaner:
         # Re-read after backup; DeleteKeyEx never recursively removes unexpected children.
         with w.OpenKey(hive, key_name, 0, w.KEY_READ | mask) as key:
             if digest(self._read(key)) != item.registry["digest"]:
-                raise ValueError("Запись изменилась во время резервного копирования")
+                raise ValueError(tr("Запись изменилась во время резервного копирования"))
         w.DeleteKeyEx(hive, key_name, mask, 0)
         return str(base.with_suffix(".json"))
 
@@ -223,24 +224,24 @@ class RegistryCleaner:
 
     def restore(self, backup_path: str):
         if self.api is None:
-            raise ValueError("Реестр недоступен")
+            raise ValueError(tr("Реестр недоступен"))
         path = Path(backup_path)
         if not within(path, self.storage.root / "backups") or has_link_ancestor(path):
-            raise ValueError("Резервная копия должна находиться в папке GetClean")
+            raise ValueError(tr("Резервная копия должна находиться в папке GetClean"))
         backup = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(backup, dict) or self.sealed(path) != seal_digest(backup):
-            raise ValueError("Резервная копия изменена или создана не GetClean. Её можно импортировать вручную из файла .reg.")
+            raise ValueError(tr("Резервная копия изменена или создана не GetClean. Её можно импортировать вручную из файла .reg."))
         if backup.get("kind") == "software":
             from .software_registry import SoftwareRegistry
             return SoftwareRegistry(self).restore(backup)
         hive, key_name, mask = self._parts(backup)
         values = backup["values"]
         if digest(values) != backup["digest"]:
-            raise ValueError("Резервная копия повреждена")
+            raise ValueError(tr("Резервная копия повреждена"))
         w = self.api
         try:
             with w.OpenKey(hive, key_name, 0, w.KEY_READ | mask):
-                raise ValueError("Запись уже существует. Восстановление не перезаписывает текущие данные.")
+                raise ValueError(tr("Запись уже существует. Восстановление не перезаписывает текущие данные."))
         except FileNotFoundError:
             pass
         with w.CreateKeyEx(hive, key_name, 0, w.KEY_WRITE | mask) as key:

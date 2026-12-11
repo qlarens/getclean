@@ -18,9 +18,6 @@ artifacts/
 .env.*
 *.pem
 *.key
-*.gclicense
-*.sclicense
-*.sqlite3
 
 # Logs
 *.log

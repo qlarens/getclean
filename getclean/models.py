@@ -7,26 +7,44 @@ from datetime import datetime, timezone
 from pathlib import Path
 import uuid
 
+from .i18n import language
+
+
+UNITS = {"ru": ("Б", "КБ", "МБ", "ГБ", "ТБ"), "en": ("B", "KB", "MB", "GB", "TB")}
+# English plurals for the Russian forms used in the interface: (one, other).
+PLURALS_EN = {
+    ("файл", "файла", "файлов"): ("file", "files"),
+    ("объект", "объекта", "объектов"): ("item", "items"),
+    ("очистка", "очистки", "очисток"): ("cleanup", "cleanups"),
+    ("правило", "правила", "правил"): ("rule", "rules"),
+    ("папка", "папки", "папок"): ("folder", "folders"),
+}
+
 
 def size_text(size: int | float) -> str:
-    for unit in ("Б", "КБ", "МБ", "ГБ", "ТБ"):
-        # Like Explorer: 1000 МБ and more is shown in ГБ, so a value never has four digits.
-        if abs(size) < 1000 or unit == "ТБ":
-            if unit == "Б":
-                return f"{int(size)} Б"
-            text = f"{size:.0f}" if abs(size) >= 100 else f"{size:.1f}".replace(".", ",").removesuffix(",0")
-            return f"{text} {unit}"
+    english = language() == "en"
+    units = UNITS[language()]
+    for unit in units:
+        # Like Explorer: 1000 MB and more is shown in GB, so a value never has four digits.
+        if abs(size) < 1000 or unit == units[-1]:
+            if unit == units[0]:
+                return f"{int(size)} {unit}"
+            text = f"{size:.0f}" if abs(size) >= 100 else f"{size:.1f}".removesuffix(".0")
+            return f"{text if english else text.replace('.', ',')} {unit}"
         size /= 1024
-    return "0 Б"
+    return f"0 {units[0]}"
 
 
 def number_text(value: int) -> str:
-    """1234567 → '1 234 567' (with no-break spaces)."""
-    return f"{value:,}".replace(",", "\u00a0")
+    """1234567 → '1 234 567' (no-break spaces) in Russian, '1,234,567' in English."""
+    return f"{value:,}" if language() == "en" else f"{value:,}".replace(",", "\u00a0")
 
 
 def plural(count: int, forms: tuple[str, str, str]) -> str:
-    """Russian plural: (1 файл, 2 файла, 5 файлов)."""
+    """Russian plural: (1 файл, 2 файла, 5 файлов); in English, 1 file and 2 files."""
+    if language() == "en":
+        one, other = PLURALS_EN[tuple(forms)]
+        return one if count == 1 else other
     tail = count % 100
     if 11 <= tail <= 14:
         return forms[2]
@@ -45,7 +63,7 @@ class Target:
     processes: tuple[str, ...] = ()
     pattern: str = "*"
     selected: bool = True
-    details: str = "Кэш или временный файл · без восстановления"
+    details: str = ""  # Empty: "a cache or temporary file", in the interface language (see Engine).
     # Rules from winapp2.ini-style databases: several patterns, optional recursion, exclusions.
     patterns: tuple[str, ...] = ()
     recursive: bool = True

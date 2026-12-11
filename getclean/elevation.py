@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from .i18n import tr
 from .safety import is_admin
 from .storage import data_directory
 
@@ -52,18 +53,15 @@ def _runas(executable: str, arguments: list[str], directory: str):
             ole.CoUninitialize()
 
 
-def ensure_admin(data_dir: Path | None = None, *, screenshot: bool = False, elevated: bool = False,
-                 license_test_config: Path | None = None) -> bool:
+def ensure_admin(data_dir: Path | None = None, *, screenshot: bool = False, elevated: bool = False) -> bool:
     """Return True to start here, False after relaunch; raise on rejection/failure."""
     if screenshot or os.name != "nt" or is_admin():
         return True
     if elevated:
-        raise OSError("Windows не предоставила права администратора. Запуск GetClean остановлен.")
+        raise OSError(tr("Windows не предоставила права администратора. Запуск GetClean остановлен."))
     # Preserve an explicit/relative data path, and the original user's default data.
     directory = str(Path(__file__).resolve().parents[1])
     arguments = ["--data-dir", str((data_dir or data_directory()).resolve()), "--elevated"]
-    if license_test_config is not None:
-        arguments.extend(["--license-test-config", str(license_test_config.resolve())])
     if getattr(sys, "frozen", False):
         directory = str(Path(sys.executable).resolve().parent)
     else:

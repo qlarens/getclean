@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from .i18n import tr
+
 DEFAULT_ACCENT = "system"     # The Windows accent color.
 LEGACY_ACCENT = "#9584ff"     # GetClean 1.3.0's default; it was stored with any saved settings.
 THEMES = {"system": "Как в системе", "light": "Светлая", "dark": "Тёмная"}
@@ -53,7 +55,7 @@ def make_accent_dialog(current, parent=None):
             self.setFixedSize(40, 40)
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.setToolTip(color.upper())
-            self.setAccessibleName("Цвет " + color.upper())
+            self.setAccessibleName(tr("Цвет ") + color.upper())
             self.setAttribute(Qt.WidgetAttribute.WA_Hover)
 
         def paintEvent(self, event):
@@ -83,8 +85,8 @@ def make_accent_dialog(current, parent=None):
                 swatch.update()
             system = self.color == "system"
             self.reset_button.setEnabled(not system)
-            self.reset_button.setText("Используется" if system else "Использовать")
-            self.system_card.set_description(f"Цвет из параметров Windows · {accent_color('system').upper()}")
+            self.reset_button.setText(tr("Используется") if system else tr("Использовать"))
+            self.system_card.set_description(tr("Цвет из параметров Windows · {0}", accent_color('system').upper()))
             self.color_changed.emit(self.color)
 
         def edit_hex(self, text):
@@ -94,19 +96,19 @@ def make_accent_dialog(current, parent=None):
                 self.set_color(text)
 
         def choose_custom(self):
-            chosen = QColorDialog.getColor(QColor(accent_color(self.color)), self, "Свой цвет акцента",
+            chosen = QColorDialog.getColor(QColor(accent_color(self.color)), self, tr("Свой цвет акцента"),
                                            QColorDialog.ColorDialogOption.DontUseNativeDialog)
             if chosen.isValid():
                 self.set_color(chosen.name())
 
-    dialog = AccentDialog(parent, "Цвет акцента", 400)
+    dialog = AccentDialog(parent, tr("Цвет акцента"), 400)
     dialog.setWindowModality(Qt.WindowModality.WindowModal)
-    dialog.body.addWidget(label("Изменения видны сразу. Сохраните понравившийся цвет.", "body", "secondary", True))
-    dialog.reset_button = button("Использовать", callback=lambda: dialog.set_color(DEFAULT_ACCENT))
-    dialog.system_card = SettingsCard("desktop", "Цвет Windows", " ", dialog.reset_button)
+    dialog.body.addWidget(label(tr("Изменения видны сразу. Сохраните понравившийся цвет."), "body", "secondary", True))
+    dialog.reset_button = button(tr("Использовать"), callback=lambda: dialog.set_color(DEFAULT_ACCENT))
+    dialog.system_card = SettingsCard("desktop", tr("Цвет Windows"), " ", dialog.reset_button)
     dialog.body.addWidget(dialog.system_card)
     dialog.body.addSpacing(4)
-    dialog.body.addWidget(label("Цвета Windows", "body_strong"))
+    dialog.body.addWidget(label(tr("Цвета Windows"), "body_strong"))
     grid = QGridLayout()
     grid.setSpacing(2)
     dialog.swatches = []
@@ -122,15 +124,15 @@ def make_accent_dialog(current, parent=None):
     row.addWidget(label("HEX", "body", "secondary"))
     dialog.hex_input = QLineEdit()
     dialog.hex_input.setFont(font("body"))
-    dialog.hex_input.setAccessibleName("Цвет в формате HEX")
+    dialog.hex_input.setAccessibleName(tr("Цвет в формате HEX"))
     dialog.hex_input.setMaxLength(7)
     dialog.hex_input.setValidator(QRegularExpressionValidator(QRegularExpression("#[0-9a-fA-F]{0,6}")))
     dialog.hex_input.textEdited.connect(dialog.edit_hex)
     row.addWidget(dialog.hex_input, 1)
-    row.addWidget(button("Свой цвет…", callback=dialog.choose_custom))
+    row.addWidget(button(tr("Свой цвет…"), callback=dialog.choose_custom))
     dialog.body.addLayout(row)
-    dialog.save_button = dialog.add_button("Сохранить", dialog.accept, "accent")
+    dialog.save_button = dialog.add_button(tr("Сохранить"), dialog.accept, "accent")
     dialog.save_button.setDefault(True)
-    dialog.cancel_button = dialog.add_button("Отмена", dialog.reject)
+    dialog.cancel_button = dialog.add_button(tr("Отмена"), dialog.reject)
     dialog.set_color(current)
     return dialog

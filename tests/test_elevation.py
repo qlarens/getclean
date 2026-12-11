@@ -4,6 +4,7 @@ import ctypes
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -39,12 +40,6 @@ class ElevationTest(unittest.TestCase):
         with patch.object(elevation, "data_directory", return_value=original_data):
             self.assertFalse(elevation.ensure_admin())
         self.assertIn(str(original_data), self.runas.call_args.args[1])
-
-    def test_test_license_configuration_survives_uac_with_absolute_path(self):
-        config = Path("artifacts") / "Тест Pro" / "client-test.json"
-        self.assertFalse(elevation.ensure_admin(Path("artifacts/pro-data"), license_test_config=config))
-        arguments = self.runas.call_args.args[1]
-        self.assertEqual(arguments[-2:], ["--license-test-config", str(config.resolve())])
 
     def test_already_admin_starts_without_relaunch(self):
         self.admin.return_value = True
@@ -101,6 +96,21 @@ class ShellLaunchTest(unittest.TestCase):
 
 
 class StartupTest(unittest.TestCase):
+    def setUp(self):
+        from getclean import i18n
+        self.addCleanup(i18n.set_language, i18n.language())  # main() sets the language for the whole process
+
+    def test_saved_language_applies_before_the_first_message(self):
+        from getclean import app, i18n
+        with tempfile.TemporaryDirectory() as data:
+            (Path(data) / "settings.json").write_text('{"language": "en"}', encoding="utf-8")
+            with patch.object(app.sys, "argv", ["GetClean.exe", "--data-dir", data]), \
+                 patch.object(app, "ensure_admin", side_effect=OSError("Cannot launch")), \
+                 patch.object(app, "QApplication"), patch.object(app.QMessageBox, "critical") as message:
+                self.assertEqual(app.main(), 1)
+        self.assertEqual(i18n.language(), "en")
+        self.assertTrue(message.call_args.args[2].startswith("Could not start GetClean as administrator."))
+
     def test_parent_exits_before_window_or_lock_creation(self):
         from getclean import app
         with patch.object(app.sys, "argv", ["GetClean.exe"]), \

@@ -27,6 +27,7 @@ from pathlib import Path
 import re
 import sys
 
+from .i18n import tr
 from .models import Target
 
 BUNDLED_FOLDER = Path(__file__).resolve().parent / "databases"
@@ -171,7 +172,7 @@ def parse(text: str, database: str) -> tuple[list[Entry], str]:
     def finish():
         if current is not None and current["files"] and len(entries) < MAX_ENTRIES:
             entries.append(Entry(
-                current["name"], database, current["section"] or SECTIONS.get(current["langsecref"], ""), current["warning"],
+                current["name"], database, current["section"] or tr(SECTIONS.get(current["langsecref"], "")), current["warning"],
                 tuple(current["detect"]), tuple(current["detectfile"]), tuple(current["special"]), current["detectos"],
                 tuple(current["files"]), tuple(current["exclusions"]), current["registry"]))
 
@@ -224,12 +225,12 @@ def read_database(info: DatabaseInfo, path: Path, *, bundled: bool = False) -> D
         with path.open("rb") as stream:
             raw = stream.read(MAX_DATABASE_BYTES + 1)
         if len(raw) > MAX_DATABASE_BYTES:
-            raise ValueError("файл больше 16 МБ")
+            raise ValueError(tr("файл больше 16 МБ"))
         # The bytes that are verified are the bytes that are parsed.
         database.trusted = bundled and hashlib.sha256(raw).hexdigest() == BUNDLED_SHA256.get(info.key)
         database.entries, database.version = parse(decode(raw), info.key)
         if not database.entries:
-            raise ValueError("в файле нет правил в формате winapp2")
+            raise ValueError(tr("в файле нет правил в формате winapp2"))
     except (OSError, ValueError) as error:
         database.entries, database.error = [], str(getattr(error, "strerror", None) or error)
     return database
@@ -463,11 +464,11 @@ class Resolver:
             registry += entry.registry_rules
             excludes = tuple((rule.kind, folder, rule.patterns) for rule in entry.exclusions
                              for folder in self.expand(rule.path))
-            details = f"{database.info.filename} · {entry.section or 'без раздела'} · выбирается вручную"
+            details = tr("{0} · {1} · выбирается вручную", database.info.filename, entry.section or tr("без раздела"))
             if database.info.dangerous:
-                details = "Агрессивное правило Winapp3: может повредить программы или Windows. " + details
+                details = tr("Агрессивное правило Winapp3: может повредить программы или Windows. ") + details
             if entry.warning:
-                details += f"\nПредупреждение базы: {entry.warning}"
+                details += tr("\nПредупреждение базы: {0}", entry.warning)
             for rule in entry.files:
                 for root in self.expand(rule.path):
                     if not root.is_dir():
@@ -482,8 +483,8 @@ class Resolver:
                     result.append(Target("databases", entry.title, root, (), rule.patterns[0], selected=False, details=details,
                                          patterns=rule.patterns, recursive=rule.recursive, excludes=excludes, source=database.info.key))
         if refused:
-            where = "вне профиля пользователя" if not database.trusted else "в защищённых папках"
-            notes.append(f"{database.info.filename}: пропущено папок {where}: {refused}.")
+            where = tr("вне профиля пользователя") if not database.trusted else tr("в защищённых папках")
+            notes.append(tr("{0}: пропущено папок {1}: {2}.", database.info.filename, where, refused))
         if registry:
-            notes.append(f"{database.info.filename}: правила реестра (RegKey) не применяются: {registry}.")
+            notes.append(tr("{0}: правила реестра (RegKey) не применяются: {1}.", database.info.filename, registry))
         return result

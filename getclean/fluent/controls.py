@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QDialog, QFrame, QHBo
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from .theme import Palette, font, palette, rgba
+from ..i18n import tr
 
 ICONS = Path(__file__).resolve().parent / "icons"
 _palette = palette(True)
@@ -196,7 +197,7 @@ class Icon(QWidget):
 
 
 class Tag(QLabel):
-    """A small rounded badge: 'Опасно', 'Pro · тест', 'Выбор вручную'."""
+    """A small rounded badge: 'Опасно', 'Проверка', 'Выбор вручную'."""
     COLORS = {"neutral": ("text_secondary", "control", "control_stroke"), "critical": ("critical", "critical_bg", None),
               "caution": ("caution", "caution_bg", None), "success": ("success", "success_bg", None),
               "accent": ("text_on_accent", "accent_fill", None)}
@@ -437,10 +438,12 @@ class NavigationView(QWidget):
 # Input controls ----------------------------------------------------------------
 
 class ToggleSwitch(KeyboardFocus, QAbstractButton):
-    def __init__(self, checked=False, on_text="Вкл.", off_text="Откл.", parent=None):
+    def __init__(self, checked=False, on_text=None, off_text=None, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
         self.setChecked(checked)
+        on_text = tr("Вкл.") if on_text is None else on_text
+        off_text = tr("Откл.") if off_text is None else off_text
         self.on_text, self.off_text = on_text, off_text
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
@@ -642,8 +645,8 @@ class InfoBar(Card):
         self.close_button = None
         if closable:
             self.close_button = button("", "subtle", "dismiss", self.hide)
-            self.close_button.setToolTip("Закрыть")
-            self.close_button.setAccessibleName("Закрыть")
+            self.close_button.setToolTip(tr("Закрыть"))
+            self.close_button.setAccessibleName(tr("Закрыть"))
             row.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
         self.set(title, message, severity)
 

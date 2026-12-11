@@ -11,9 +11,10 @@ from PySide6.QtGui import QDesktopServices, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QStackedLayout, QStyle, QStyledItemDelegate,
                                QTreeView, QVBoxLayout, QWidget)
 
-from .catalog import CATEGORIES
+from .catalog import category_info
 from .fluent import controls as ui
 from .fluent.theme import font, rgba
+from .i18n import tr
 from .models import count_text, size_text
 from .safety import windows_directory
 
@@ -49,7 +50,7 @@ class FindingModel(QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            return self.HEADERS[section]
+            return tr(self.HEADERS[section]) if self.HEADERS[section] else ""
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
@@ -82,7 +83,7 @@ class FindingModel(QAbstractTableModel):
 
 
 def category_title(item) -> str:
-    return "Ручная проверка" if item.needs_review else CATEGORIES.get(item.category, ("Крупный файл",))[0]
+    return tr("Ручная проверка") if item.needs_review else category_info(item.category, "Крупный файл")[0]
 
 
 def has_size(item) -> bool:
@@ -156,7 +157,7 @@ class GroupModel(QAbstractItemModel):
                 child = lookup.get(path)
                 if child is None:
                     if level == "category":
-                        child = Node(node, key, CATEGORIES.get(key, ("Другое",))[0], GLYPHS.get(key, "document"), depth=depth)
+                        child = Node(node, key, category_info(key)[0], GLYPHS.get(key, "document"), depth=depth)
                     else:
                         child = Node(node, key, item.label, depth=depth)
                         child.subtitle = item.root
@@ -194,7 +195,7 @@ class GroupModel(QAbstractItemModel):
             programs = list(dict.fromkeys(c.title.split(" · ")[0] for c in node.children))
             names = programs[:3]
             more = len(programs) - len(names)
-            node.subtitle = ", ".join(names) + (f" и ещё {more}" if more > 0 else "")
+            node.subtitle = ", ".join(names) + (tr(" и ещё {0}", more) if more > 0 else "")
         self.count_selection(node)
 
     def count_selection(self, node):
@@ -379,7 +380,7 @@ class FindingDelegate(QStyledItemDelegate):
             painter.drawText(QRectF(right - size_width, rect.top(), size_width, rect.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, size)
         right -= size_width + (16 if size_width else 0)
         if node.finding is not None and node.finding.needs_review:
-            tag = "Проверка"
+            tag = tr("Проверка")
             tag_font = font("caption", 12, 600)
             width = QFontMetricsF(tag_font).horizontalAdvance(tag) + 16
             tag_rect = QRectF(right - width, rect.center().y() - 11, width, 22)
@@ -491,9 +492,9 @@ class FindingsTable(QWidget):
         layout.setSpacing(8)
         self.search = QLineEdit(self)
         self.search.setFont(font("body"))
-        self.search.setPlaceholderText("Поиск по названию или пути")
+        self.search.setPlaceholderText(tr("Поиск по названию или пути"))
         self.search.setClearButtonEnabled(True)
-        self.search.setAccessibleName("Поиск по названию или пути")
+        self.search.setAccessibleName(tr("Поиск по названию или пути"))
         self.search.textChanged.connect(self.filter_changed)
         self.selector = ui.SelectorBar()
         self.selector.changed.connect(self.filter_changed)
@@ -516,7 +517,7 @@ class FindingsTable(QWidget):
         self.empty_icon = ui.Icon("search" if not readonly else "data_pie", 32, "tertiary")
         column.addWidget(self.empty_icon, 0, Qt.AlignmentFlag.AlignHCenter)
         column.addSpacing(8)
-        self.empty = ui.label(empty_text, "body", "secondary", True)
+        self.empty = ui.label(tr(empty_text), "body", "secondary", True)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         column.addWidget(self.empty)
         column.addStretch(2)
@@ -535,11 +536,11 @@ class FindingsTable(QWidget):
             totals[item.category] = totals.get(item.category, 0) + item.size
         keys = [k for k in self.categories if k in totals] + sorted(k for k in totals if k not in self.categories)
         self.selector_keys = [""] + keys
-        self.selector.set_items([f"Все · {size_text(sum(totals.values()))}"] + [CATEGORIES.get(k, ("Другое",))[0] for k in keys])
+        self.selector.set_items([tr("Все · {0}", size_text(sum(totals.values())))] + [category_info(k)[0] for k in keys])
         self.selector.setVisible(not self.readonly and len(keys) > 1)
         self.filter.category = ""
         self.refresh(expand_single=True)
-        self.empty.setText("Подходящих объектов не найдено." if not items else "")
+        self.empty.setText(tr("Подходящих объектов не найдено.") if not items else "")
 
     def refresh(self, expand_single=False):
         expanded = self.expanded_keys()
@@ -574,7 +575,7 @@ class FindingsTable(QWidget):
         self.filter.category = self.selector_keys[self.selector.current] if self.selector.current < len(self.selector_keys) else ""
         self.refresh()
         if not self.groups.rowCount() and self.model.items:
-            self.empty.setText("Ничего не найдено. Измените запрос или категорию.")
+            self.empty.setText(tr("Ничего не найдено. Измените запрос или категорию."))
 
     def visible_items(self):
         return self.groups.visible()
@@ -600,7 +601,7 @@ class FindingsTable(QWidget):
             dialog.body.addWidget(path)
             if item.details:
                 dialog.body.addWidget(ui.InfoBar("", item.details, "warning" if item.needs_review else "info", closable=False))
-            dialog.add_button("Закрыть", dialog.accept)
+            dialog.add_button(tr("Закрыть"), dialog.accept)
             dialog.exec()
 
     def context_menu(self, position):
@@ -611,19 +612,19 @@ class FindingsTable(QWidget):
         menu = ui.make_menu(self)
         item = node.finding
         if item is not None:
-            menu.addAction("Скопировать путь", lambda: QApplication.clipboard().setText(item.path))
-            menu.addAction("Сведения", lambda: self.details(index))
+            menu.addAction(tr("Скопировать путь"), lambda: QApplication.clipboard().setText(item.path))
+            menu.addAction(tr("Сведения"), lambda: self.details(index))
             if item.kind != "registry":
-                menu.addAction("Показать в Проводнике", lambda: reveal(item.path))
+                menu.addAction(tr("Показать в Проводнике"), lambda: reveal(item.path))
         else:
             if not self.readonly and self.groups.can_check(node):
-                menu.addAction("Отметить", lambda: self.groups.setData(index, Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole))
-                menu.addAction("Снять отметку", lambda: self.groups.setData(index, Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole))
+                menu.addAction(tr("Отметить"), lambda: self.groups.setData(index, Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole))
+                menu.addAction(tr("Снять отметку"), lambda: self.groups.setData(index, Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole))
             if isinstance(node.key, tuple) and node.key[1]:
                 folder = node.key[1]
                 menu.addSeparator()
-                menu.addAction("Скопировать путь", lambda: QApplication.clipboard().setText(folder))
-                menu.addAction("Показать в Проводнике", lambda: reveal(folder, select=False))
+                menu.addAction(tr("Скопировать путь"), lambda: QApplication.clipboard().setText(folder))
+                menu.addAction(tr("Показать в Проводнике"), lambda: reveal(folder, select=False))
         menu.exec(self.table.viewport().mapToGlobal(position))
 
 
