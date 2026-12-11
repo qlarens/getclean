@@ -15,11 +15,11 @@ import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from scleaner.activation import ActivationClient
-from scleaner.licensing import LicenseConfig, LicenseError, LicenseManager
-from scleaner.storage import Storage
-from scleaner_server.payments import StripeTestPayments
-from scleaner_server.server import SandboxHTTPServer, SandboxService
+from getclean.activation import ActivationClient
+from getclean.licensing import LicenseConfig, LicenseError, LicenseManager
+from getclean.storage import Storage
+from getclean_server.payments import StripeTestPayments
+from getclean_server.server import SandboxHTTPServer, SandboxService
 
 
 class ActivationTest(unittest.TestCase):
@@ -59,7 +59,7 @@ class ActivationTest(unittest.TestCase):
         self.assertTrue(state.is_pro)
         self.assertTrue(key.startswith("SCT-"))
         reloaded = LicenseManager(Storage(self.root / "app"), self.config)
-        with patch("scleaner.activation.build_opener", side_effect=OSError("offline")):
+        with patch("getclean.activation.build_opener", side_effect=OSError("offline")):
             self.assertEqual(reloaded.state().license_id, state.license_id)
         self.assertEqual(self.client.activate(key).license_id, state.license_id)
         self.assertEqual(self.service.status(token)["key"], key)
@@ -184,7 +184,7 @@ class StripeTest(unittest.TestCase):
             self.assertEqual(values["line_items[0][price]"], "price_placeholder")
             self.assertEqual(values["line_items[0][quantity]"], "1")
             self.assertEqual(values["mode"], "payment")
-            self.assertEqual(api.call_args.kwargs["idempotency_key"], "scleaner-test-order123")
+            self.assertEqual(api.call_args.kwargs["idempotency_key"], "getclean-test-order123")
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ PROTECTED = frozenset(name.casefold() for name in (
     "Intel", "Intel Corporation", "AMD", "ATI", "ATI Technologies", "NVIDIA Corporation",
     "Realtek", "ASIO", "Khronos", "OpenGL", "Vulkan", "Waves", "Dolby", "Synaptics",
     "DefaultUserEnvironment", "OEM", "Partner", "SyncIntegrationClients", "MSI", "AGEIA Technologies",
-    "SCleaner",  # Holds backup hashes; never offered as a leftover.
+    "GetClean", "SCleaner",  # Hold backup hashes (SCleaner is the former name); never offered as leftovers.
 ))
 DIRECTORIES = {"installlocation", "installdir", "installpath", "installationdirectory", "installationpath", "installdirectory", "installfolder", "applicationdirectory", "applicationfolder", "appdir", "programdir", "programdirectory"}
 EXECUTABLES = {"executable", "executablepath", "applicationpath", "apppath", "exe", "exepath", "uninstallstring", "quietuninstallstring", "launchcommand", "commandline"}

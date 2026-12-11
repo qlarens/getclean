@@ -12,13 +12,13 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QListWidget, QPushButton
 
-from scleaner.app import MainWindow
-from scleaner.appearance import DEFAULT_ACCENT
-from scleaner.theme import stylesheet
-from scleaner.catalog import Catalog
-from scleaner.engine import Engine
-from scleaner.models import CleanResult, Finding, ScanResult
-from scleaner.storage import Storage
+from getclean.app import MainWindow
+from getclean.appearance import DEFAULT_ACCENT
+from getclean.theme import stylesheet
+from getclean.catalog import Catalog
+from getclean.engine import Engine
+from getclean.models import CleanResult, Finding, ScanResult
+from getclean.storage import Storage
 
 APP = QApplication.instance() or QApplication([])
 APP.setStyle("Fusion")

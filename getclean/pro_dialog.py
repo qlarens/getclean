@@ -35,7 +35,7 @@ class ProDialog(QDialog):
         self.manager = manager
         self.client = ActivationClient(manager)
         self.task = None
-        self.setWindowTitle("SCleaner · Free и Pro")
+        self.setWindowTitle("GetClean · Free и Pro")
         self.setMinimumWidth(520)
         self.resize(560, 640)
         self.setModal(True)
@@ -43,7 +43,7 @@ class ProDialog(QDialog):
         layout.setContentsMargins(22, 20, 22, 20)
         layout.setSpacing(12)
         heading = QHBoxLayout()
-        heading.addWidget(label("SCleaner под ваши задачи", "title"), 1)
+        heading.addWidget(label("GetClean под ваши задачи", "title"), 1)
         self.badge = label("Free", "badge")
         heading.addWidget(self.badge)
         layout.addLayout(heading)
@@ -155,7 +155,7 @@ class ProDialog(QDialog):
         if not self.manager.config.server_url:
             return
         key = self.key_input.text()
-        self.run_task(lambda: self.client.activate(key), lambda _: self.notice.setText("SCleaner Pro активирован в тестовом режиме."), "Проверяем лицензию…")
+        self.run_task(lambda: self.client.activate(key), lambda _: self.notice.setText("GetClean Pro активирован в тестовом режиме."), "Проверяем лицензию…")
 
     def buy(self):
         self.run_task(self.client.checkout, self.open_checkout, "Создаём тестовую покупку…")
@@ -169,11 +169,11 @@ class ProDialog(QDialog):
     def check_purchase(self):
         def complete(key):
             self.key_input.setText(key)
-            self.notice.setText("Покупка подтверждена. SCleaner Pro активирован в тестовом режиме.")
+            self.notice.setText("Покупка подтверждена. GetClean Pro активирован в тестовом режиме.")
         self.run_task(self.client.check_purchase, complete, "Проверяем покупку и активируем Pro…")
 
     def import_license(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Подписанная лицензия SCleaner", "", "Лицензии (*.sclicense *.json)")
+        path, _ = QFileDialog.getOpenFileName(self, "Подписанная лицензия GetClean", "", "Лицензии (*.gclicense *.sclicense *.json)")
         if path:
             from pathlib import Path
             self.install_file(Path(path))

@@ -24,7 +24,7 @@ painter.drawPath(path)
 painter.drawLine(192, 39, 192, 71)
 painter.drawLine(176, 55, 208, 55)
 painter.end()
-destination = Path(__file__).resolve().parents[1] / "artifacts" / "SCleaner.ico"
+destination = Path(__file__).resolve().parents[1] / "artifacts" / "GetClean.ico"
 destination.parent.mkdir(exist_ok=True)
 if not image.save(str(destination)):
     raise RuntimeError("Could not write icon")

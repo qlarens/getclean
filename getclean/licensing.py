@@ -124,14 +124,15 @@ def verify_license(document: dict, config: LicenseConfig, device_id: str, *, now
                     "issued_at", "expires_at", "major_version", "features"}
         if set(claims) != expected or type(claims["schema"]) is not int or claims["schema"] != 1:
             raise ValueError("Unsupported schema")
-        if claims["product"] != "scleaner" or claims["edition"] != "pro":
-            raise LicenseError("Эта лицензия не подходит для SCleaner Pro.")
+        # "scleaner": test licenses issued before the app was renamed.
+        if claims["product"] not in ("getclean", "scleaner") or claims["edition"] != "pro":
+            raise LicenseError("Эта лицензия не подходит для GetClean Pro.")
         if claims["environment"] != config.environment:
             raise LicenseError("Тестовая и обычная лицензии несовместимы.")
         if claims["device_id"] != device_id:
-            raise LicenseError("Лицензия активирована для другой установки SCleaner.")
+            raise LicenseError("Лицензия активирована для другой установки GetClean.")
         if type(claims["major_version"]) is not int or claims["major_version"] != int(__version__.split(".")[0]):
-            raise LicenseError("Лицензия предназначена для другой основной версии SCleaner.")
+            raise LicenseError("Лицензия предназначена для другой основной версии GetClean.")
         issued, expires = claims["issued_at"], claims["expires_at"]
         if type(issued) is not int or issued < 0 or issued > now + 300:
             raise LicenseError("Проверьте дату на компьютере: лицензия ещё не действует.")

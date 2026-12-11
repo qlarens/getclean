@@ -13,7 +13,9 @@ from .safety import has_link_ancestor, within
 
 UNINSTALL = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
 # Backups live in user-writable LOCALAPPDATA; their hashes live where only admins can write.
-SEALS = r"SOFTWARE\SCleaner\Backups"
+SEALS = r"SOFTWARE\GetClean\Backups"
+# Written by SCleaner, the app's former name: still trusted so its backups stay restorable.
+LEGACY_SEALS = r"SOFTWARE\SCleaner\Backups"
 
 
 def seal_digest(backup: dict) -> str:
@@ -210,22 +212,24 @@ class RegistryCleaner:
 
     def sealed(self, path: Path) -> str | None:
         w = self.api
-        try:
-            with w.OpenKey(w.HKEY_LOCAL_MACHINE, SEALS, 0, w.KEY_READ | w.KEY_WOW64_64KEY) as key:
-                value, kind = w.QueryValueEx(key, self._seal_name(path))
-        except (FileNotFoundError, ValueError):
-            return None
-        return value if kind == w.REG_SZ else None
+        for location in (SEALS, LEGACY_SEALS):
+            try:
+                with w.OpenKey(w.HKEY_LOCAL_MACHINE, location, 0, w.KEY_READ | w.KEY_WOW64_64KEY) as key:
+                    value, kind = w.QueryValueEx(key, self._seal_name(path))
+            except (FileNotFoundError, ValueError):
+                continue
+            return value if kind == w.REG_SZ else None
+        return None
 
     def restore(self, backup_path: str):
         if self.api is None:
             raise ValueError("Реестр недоступен")
         path = Path(backup_path)
         if not within(path, self.storage.root / "backups") or has_link_ancestor(path):
-            raise ValueError("Резервная копия должна находиться в папке SCleaner")
+            raise ValueError("Резервная копия должна находиться в папке GetClean")
         backup = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(backup, dict) or self.sealed(path) != seal_digest(backup):
-            raise ValueError("Резервная копия изменена или создана не SCleaner. Её можно импортировать вручную из файла .reg.")
+            raise ValueError("Резервная копия изменена или создана не GetClean. Её можно импортировать вручную из файла .reg.")
         if backup.get("kind") == "software":
             from .software_registry import SoftwareRegistry
             return SoftwareRegistry(self).restore(backup)

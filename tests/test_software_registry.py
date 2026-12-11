@@ -8,11 +8,11 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from scleaner.catalog import Catalog
-from scleaner.engine import Engine
-from scleaner.registry import SEALS, RegistryCleaner, UNINSTALL
-from scleaner.software_registry import SoftwareRegistry, RegistryRemovalError, name_matches, tree_digest
-from scleaner.storage import Storage
+from getclean.catalog import Catalog
+from getclean.engine import Engine
+from getclean.registry import SEALS, RegistryCleaner, UNINSTALL
+from getclean.software_registry import SoftwareRegistry, RegistryRemovalError, name_matches, tree_digest
+from getclean.storage import Storage
 
 
 class Key:
@@ -115,7 +115,7 @@ class SoftwareRegistryTest(unittest.TestCase):
         self.values = [["InstallDir", r"C:\Gone\OldApp", 1], ["ExecutablePath", r"C:\Gone\OldApp\app.exe", 1]]
         self.api.add(2, self.path, self.values)
         self.api.add(2, self.path + r"\Preferences", [["Theme", "dark", 1], ["Count", 42, 4], ["Raw", b"\x00\xff", 3], ["List", ["one", "two"], 7]])
-        self.missing = patch("scleaner.software_registry.definitely_missing", return_value=True)
+        self.missing = patch("getclean.software_registry.definitely_missing", return_value=True)
         self.missing.start()
 
     def tearDown(self):
@@ -162,7 +162,7 @@ class SoftwareRegistryTest(unittest.TestCase):
             self.cleaner.restore(backup)
 
     def test_existing_or_inaccessible_path_blocks_candidate(self):
-        with patch("scleaner.software_registry.definitely_missing", side_effect=lambda p: not p.endswith("app.exe")):
+        with patch("getclean.software_registry.definitely_missing", side_effect=lambda p: not p.endswith("app.exe")):
             self.assertEqual(self.scan(), [])
 
     def test_no_guessing_from_empty_key_name_or_uninstall_absence(self):
@@ -179,7 +179,7 @@ class SoftwareRegistryTest(unittest.TestCase):
 
     def test_live_path_in_child_blocks_whole_subtree(self):
         self.api.keys[2, self.path + r"\Preferences", 256].append(["Data", r"C:\Live\data", 1])
-        with patch("scleaner.software_registry.definitely_missing", side_effect=lambda p: "live" not in p):
+        with patch("getclean.software_registry.definitely_missing", side_effect=lambda p: "live" not in p):
             self.assertEqual(self.scan(), [])
 
     def test_installed_product_in_either_hive_or_view_blocks_candidate(self):
@@ -211,7 +211,7 @@ class SoftwareRegistryTest(unittest.TestCase):
         self.assertEqual(self.scan(), [])
 
     def test_tree_limits_and_cancel_prevent_partial_findings(self):
-        with patch("scleaner.software_registry.MAX_KEYS", 1):
+        with patch("getclean.software_registry.MAX_KEYS", 1):
             self.assertEqual(self.scan(), [])
         cancel = threading.Event()
         cancel.set()
@@ -310,7 +310,7 @@ class SoftwareRegistryTest(unittest.TestCase):
         for view in (256, 512):
             self.add_nested_paths(view)
         original = copy.deepcopy(self.api.keys)
-        with patch.dict(os.environ, {"ProgramFiles": r"C:\Program Files"}), patch("scleaner.software_registry.definitely_missing", side_effect=lambda p: "vst2" not in p):
+        with patch.dict(os.environ, {"ProgramFiles": r"C:\Program Files"}), patch("getclean.software_registry.definitely_missing", side_effect=lambda p: "vst2" not in p):
             items = [f for f in self.scan() if f.label == "Example Audio"]
             self.assertEqual(len(items), 2)
             for item in items:
@@ -330,7 +330,7 @@ class SoftwareRegistryTest(unittest.TestCase):
 
     def test_existing_library_or_registered_product_blocks_deletion(self):
         self.add_nested_paths()
-        with patch("scleaner.software_registry.definitely_missing", side_effect=lambda p: not p.endswith(".dll")):
+        with patch("getclean.software_registry.definitely_missing", side_effect=lambda p: not p.endswith(".dll")):
             self.assertFalse(any(f.label == "Example Audio" for f in self.scan()))
         self.api.add(1, UNINSTALL + r"\Current", [["DisplayName", "Music Editor 2026", 1]])
         self.assertFalse(any(f.path.startswith(r"HKEY_LOCAL_MACHINE\SOFTWARE\Example Audio") for f in self.scan()))
@@ -346,7 +346,7 @@ class SoftwareRegistryTest(unittest.TestCase):
         self.api.add(2, r"SOFTWARE\ListApp", [["Files", [r"%TEST_APP_ROOT%\ListApp", r"%TEST_APP_ROOT%\ListApp\list.exe", r"%TEST_APP_ROOT%\ListApp\engine.dll"], 7]])
         with patch.dict(os.environ, {"TEST_APP_ROOT": r"C:\Gone"}):
             self.assertTrue(any(f.label == "ListApp" for f in self.scan()))
-        with patch("scleaner.software_registry.definitely_missing", side_effect=lambda p: "engine.dll" not in p), patch.dict(os.environ, {"TEST_APP_ROOT": r"C:\Gone"}):
+        with patch("getclean.software_registry.definitely_missing", side_effect=lambda p: "engine.dll" not in p), patch.dict(os.environ, {"TEST_APP_ROOT": r"C:\Gone"}):
             self.assertFalse(any(f.label == "ListApp" for f in self.scan()))
 
     def test_expanded_install_path_and_icon_with_resource_index(self):
@@ -373,7 +373,7 @@ class SoftwareRegistryTest(unittest.TestCase):
         live_path = r"SOFTWARE\OldStudio\CurrentProduct"
         self.api.add(2, live_path, [["InstallDir", r"C:\Apps\CurrentProduct", 1], ["Executable", r"C:\Apps\CurrentProduct\current.exe", 1]])
         self.api.add(2, UNINSTALL + r"\Current", [["DisplayName", "CurrentProduct", 1], ["InstallLocation", r"C:\Apps\CurrentProduct", 1]])
-        with patch("scleaner.software_registry.definitely_missing", side_effect=lambda p: "currentproduct" not in p):
+        with patch("getclean.software_registry.definitely_missing", side_effect=lambda p: "currentproduct" not in p):
             items = self.scan()
             self.assertEqual([f.registry["key"] for f in items], [self.path])
             backup = self.cleaner.remove(items[0], "test")
@@ -398,7 +398,7 @@ class SoftwareRegistryTest(unittest.TestCase):
     def test_unknown_or_relative_install_paths_fail_closed(self):
         for value in (r"%UNKNOWN_REGISTRY_TEST_VAR%\OldApp\run.exe", r"OldApp\run.exe"):
             self.api.add(2, r"SOFTWARE\UncertainApp", [["InstallDir", r"C:\Gone\OldApp", 1], ["Executable", value, 1]])
-            with patch("scleaner.software_registry.definitely_missing", side_effect=lambda p: p.startswith("c:\\")):
+            with patch("getclean.software_registry.definitely_missing", side_effect=lambda p: p.startswith("c:\\")):
                 self.assertFalse(any(f.label == "UncertainApp" for f in self.scan()))
 
     def review_scan(self):
@@ -477,7 +477,7 @@ class SoftwareRegistryTest(unittest.TestCase):
         self.api.add(2, r"SOFTWARE\ComponentApp", [["SystemComponent", 1, 4]])
         self.api.add(2, r"SOFTWARE\LockedApp", [])
         self.api.denied.add((2, r"SOFTWARE\LockedApp", 256))
-        with patch("scleaner.software_registry.definitely_missing", side_effect=lambda p: "live" not in p):
+        with patch("getclean.software_registry.definitely_missing", side_effect=lambda p: "live" not in p):
             found, notes = self.review_scan()
         names = {f.label for f in found}
         self.assertFalse(names & {"CurrentApp", "UncertainApp", "ComponentApp", "LockedApp"})

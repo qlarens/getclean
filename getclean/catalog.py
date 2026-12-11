@@ -90,11 +90,11 @@ DOTNET = ("dotnet.exe", "nuget.exe", "devenv.exe", "msbuild.exe")
 ADOBE = ("adobe premiere pro.exe", "afterfx.exe", "adobe media encoder.exe", "audition.exe")
 # Not scanned for embedded browsers: system folders or ones the explicit list already covers.
 NO_DISCOVERY = {"microsoft", "packages", "programs", "temp", "google", "mozilla", "nvidia", "amd", "intel",
-                "crashdumps", "d3dscache", "scleaner", "virtualstore", "comms", "connecteddevicesplatform"}
+                "crashdumps", "d3dscache", "getclean", "scleaner", "virtualstore", "comms", "connecteddevicesplatform"}
 
 # Never offered as an empty or leftover folder: Windows, shared runtimes, tools and cache roots.
 PROTECTED_FOLDERS = frozenset({
-    "microsoft", "windows", "packages", "programs", "temp", "tmp", "scleaner", "application data",
+    "microsoft", "windows", "packages", "programs", "temp", "tmp", "getclean", "scleaner", "application data",
     "connecteddevicesplatform", "comms", "credentials", "crypto", "local", "locallow", "roaming",
     "virtualstore", "fonts", "publishers", "nvidia", "nvidia corporation", "amd", "ati", "ati technologies",
     "intel", "intel corporation", "realtek", "history", "identities", "isolatedstorage", "assembly",

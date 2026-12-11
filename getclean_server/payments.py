@@ -6,8 +6,8 @@ import time
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from scleaner.activation import NoRedirects
-from scleaner.licensing import LicenseError
+from getclean.activation import NoRedirects
+from getclean.licensing import LicenseError
 
 
 class StripeTestPayments:
@@ -45,7 +45,7 @@ class StripeTestPayments:
             "metadata[order_token]": order_token,
             "success_url": origin + "/checkout/" + order_token,
             "cancel_url": origin + "/checkout/" + order_token,
-        }, idempotency_key="scleaner-test-" + order_token)
+        }, idempotency_key="getclean-test-" + order_token)
         if not isinstance(session.get("id"), str) or not session["id"].startswith("cs_test_"):
             raise LicenseError("Stripe вернул неверную тестовую сессию.")
         return session

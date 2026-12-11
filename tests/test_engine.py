@@ -11,12 +11,12 @@ import time
 import unittest
 from unittest.mock import patch
 
-from scleaner.catalog import Catalog, DEFAULT_CATEGORIES
-from scleaner.engine import Engine
-from scleaner.leftovers import Inventory
-from scleaner.models import Finding, size_text
-from scleaner.safety import fingerprint, within
-from scleaner.storage import Storage
+from getclean.catalog import Catalog, DEFAULT_CATEGORIES
+from getclean.engine import Engine
+from getclean.leftovers import Inventory
+from getclean.models import Finding, size_text
+from getclean.safety import fingerprint, within
+from getclean.storage import Storage
 
 WORKSPACE = Path(__file__).resolve().parents[1]
 FIXTURES = WORKSPACE / "artifacts" / "test-fixtures"
@@ -33,7 +33,7 @@ class EngineTest(unittest.TestCase):
         for directory in (self.local, self.roaming, self.windows):
             directory.mkdir()
         self.catalog = Catalog({"LOCALAPPDATA": str(self.local), "APPDATA": str(self.roaming), "SystemRoot": str(self.windows)})
-        self.storage = Storage(self.root / "SCleaner")
+        self.storage = Storage(self.root / "GetClean")
         self.engine = Engine(self.catalog, self.storage, lambda: set())
         self.settings = {"age_hours": 24, "exclusions": []}
 
@@ -129,7 +129,7 @@ class EngineTest(unittest.TestCase):
             if Path(path) == prefetch:
                 raise PermissionError(13, "Access denied")
             return scandir(path)
-        with patch("scleaner.engine.os.scandir", check):
+        with patch("getclean.engine.os.scandir", check):
             result = self.scan(["temp"])
         self.assertEqual([f.path for f in result.findings], [str(old)])
         self.assertTrue(any("Prefetch" in note for note in result.notes))
@@ -218,7 +218,7 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(source.exists())
 
     def test_reparse_point_attribute_is_detected(self):
-        from scleaner.safety import is_link
+        from getclean.safety import is_link
         from types import SimpleNamespace
         with patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=0o040755, st_file_attributes=0x400)):
             self.assertTrue(is_link(self.local))
@@ -320,7 +320,7 @@ class EngineTest(unittest.TestCase):
         try:
             # Worst case: the swap lands after every path check and the stamp matches the target.
             forged = replace(finding, stamp=fingerprint(precious))
-            with patch("scleaner.engine.allowed", return_value=True):
+            with patch("getclean.engine.allowed", return_value=True):
                 clean = self.engine.clean([forged], self.settings)
             self.assertEqual((clean.removed, clean.skipped), (0, 1))
             self.assertIn("вне разрешённой папки", clean.errors[0])
@@ -340,8 +340,8 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(file.exists())
 
     def test_own_data_is_excluded_even_under_temp(self):
-        self.storage.root = self.local / "Temp" / "SCleaner"
-        self.file("Temp/SCleaner/history/saved.json")
+        self.storage.root = self.local / "Temp" / "GetClean"
+        self.file("Temp/GetClean/history/saved.json")
         self.assertEqual(self.scan(["temp"]).findings, [])
 
     def old_tree(self, folder):

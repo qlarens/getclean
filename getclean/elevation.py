@@ -58,7 +58,7 @@ def ensure_admin(data_dir: Path | None = None, *, screenshot: bool = False, elev
     if screenshot or os.name != "nt" or is_admin():
         return True
     if elevated:
-        raise OSError("Windows не предоставила права администратора. Запуск SCleaner остановлен.")
+        raise OSError("Windows не предоставила права администратора. Запуск GetClean остановлен.")
     # Preserve an explicit/relative data path, and the original user's default data.
     directory = str(Path(__file__).resolve().parents[1])
     arguments = ["--data-dir", str((data_dir or data_directory()).resolve()), "--elevated"]
@@ -67,6 +67,6 @@ def ensure_admin(data_dir: Path | None = None, *, screenshot: bool = False, elev
     if getattr(sys, "frozen", False):
         directory = str(Path(sys.executable).resolve().parent)
     else:
-        arguments = ["-m", "scleaner", *arguments]
+        arguments = ["-m", "getclean", *arguments]
     _runas(sys.executable, arguments, directory)
     return False

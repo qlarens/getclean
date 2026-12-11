@@ -9,10 +9,10 @@ import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from scleaner.licensing import (LicenseConfig, LicenseError, LicenseManager, canonical, encode64,
+from getclean.licensing import (LicenseConfig, LicenseError, LicenseManager, canonical, encode64,
                                 read_document, verify_license)
-from scleaner.storage import Storage
-from scleaner_server.signing import issue_license
+from getclean.storage import Storage
+from getclean_server.signing import issue_license
 
 
 class LicenseTest(unittest.TestCase):
@@ -68,7 +68,7 @@ class LicenseTest(unittest.TestCase):
     def test_expiration_is_checked_at_every_feature_entry(self):
         self.manager.install(json.dumps(self.document).encode())
         self.assertFalse(self.manager.state(now=self.now + 7 * 86400).is_pro)
-        with patch("scleaner.licensing.time.time", return_value=self.now + 7 * 86400):
+        with patch("getclean.licensing.time.time", return_value=self.now + 7 * 86400):
             with self.assertRaises(LicenseError):
                 self.manager.require("pro_preview")
         with self.assertRaises(LicenseError):

@@ -11,9 +11,29 @@ from .appearance import DEFAULT_ACCENT, normalize_accent
 from .safety import has_link_ancestor, within
 
 
+APP_FOLDER = "GetClean"
+LEGACY_FOLDER = "SCleaner"  # The app's former name.
+
+
 def data_directory() -> Path:
     base = os.environ.get("LOCALAPPDATA")
-    return Path(base) / "SCleaner" if base else Path.home() / ".scleaner"
+    return Path(base) / APP_FOLDER if base else Path.home() / ".getclean"
+
+
+def migrate_legacy_data(root: Path) -> Path:
+    """Move settings, history and registry backups from the SCleaner folder once.
+
+    Returns the folder to use: the legacy one if it cannot be moved yet (e.g. an
+    old SCleaner window still holds its lock), so no history is lost.
+    """
+    legacy = root.with_name(LEGACY_FOLDER)
+    try:
+        if root.exists() or not legacy.is_dir() or has_link_ancestor(legacy):
+            return root
+        legacy.rename(root)
+        return root
+    except OSError:
+        return legacy
 
 
 class Storage:
@@ -64,6 +84,17 @@ class Storage:
             except (OSError, ValueError):
                 continue
         return records
+
+    def backup_path(self, recorded: str) -> Path:
+        """History stores absolute backup paths; rebase ones written before a data-folder move."""
+        path = Path(recorded)
+        if within(path, self.root):
+            return path
+        parts = [part.casefold() for part in path.parts]
+        if "backups" in parts:
+            index = len(parts) - 1 - parts[::-1].index("backups")
+            return self.root.joinpath(*path.parts[index:])
+        return path
 
     def new_session(self) -> tuple[str, Path]:
         identifier = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]

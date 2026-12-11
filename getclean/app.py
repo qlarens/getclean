@@ -25,7 +25,7 @@ from .models import ScanResult, size_text
 from .licensing import LicenseConfig, LicenseError, LicenseManager
 from .pro_dialog import ProDialog
 from .safety import has_link_ancestor, is_admin
-from .storage import Storage
+from .storage import Storage, data_directory, migrate_legacy_data
 from .theme import stylesheet
 from .widgets import DiskRing, FindingsTable, button, card, icon, icon_button, label, tab_icon
 
@@ -71,7 +71,7 @@ class MainWindow(QMainWindow):
         self.results = {"clean": ScanResult(), "leftovers": ScanResult(), "large": ScanResult()}
         self.large_root = None
         self.accent_dialog = None
-        self.setWindowTitle(f"SCleaner {__version__}")
+        self.setWindowTitle(f"GetClean {__version__}")
         self.setWindowIcon(icon("spark", "#ab9dff", 64))
         self.resize(600, 800)  # 3:4, compact.
         self.setMinimumSize(540, 720)
@@ -112,7 +112,7 @@ class MainWindow(QMainWindow):
         mark.setProperty("accentGlyph", "spark")
         mark.setProperty("accentSize", 24)
         row.addWidget(mark)
-        row.addWidget(label("SCleaner", "brand"))
+        row.addWidget(label("GetClean", "brand"))
         row.addWidget(label(__version__, "small"))
         row.addStretch()
         self.pro_button = button("Free", self.open_pro_dialog)
@@ -433,7 +433,7 @@ class MainWindow(QMainWindow):
             QWidget(), stretch_index=2))
         access = "Администратор" if is_admin() else "Обычный доступ"
         data = str(self.storage.root).replace("\\", "\\​")  # Lets the narrow window wrap the path.
-        layout.addWidget(label(f"SCleaner {__version__} · by {__author__} · {access} · без телеметрии\nДанные: {data}", "small", True))
+        layout.addWidget(label(f"GetClean {__version__} · by {__author__} · {access} · без телеметрии\nДанные: {data}", "small", True))
         layout.addStretch()
         return page
 
@@ -596,7 +596,7 @@ class MainWindow(QMainWindow):
         if files:
             description += f"\nОбъём файлов: {size_text(sum(f.size for f in files))}\n\nКэши и временные файлы будут удалены безвозвратно. Закройте использующие их приложения."
         if folders:
-            description += f"\n\nПапок удалённых программ: {len(folders)}, {size_text(sum(f.size for f in folders))}. Они будут удалены безвозвратно со всем содержимым. Перед удалением SCleaner ещё раз сверит их со списком установленных программ."
+            description += f"\n\nПапок удалённых программ: {len(folders)}, {size_text(sum(f.size for f in folders))}. Они будут удалены безвозвратно со всем содержимым. Перед удалением GetClean ещё раз сверит их со списком установленных программ."
         if empty:
             description += f"\n\nПустых папок: {empty}. Убедитесь, что они вам не нужны."
         if registry:
@@ -606,7 +606,7 @@ class MainWindow(QMainWindow):
             description += f"\n\nВетки HKLM\\SOFTWARE: {len(software)}. Будут удалены и их вложенные настройки — всего ключей: {sum(f.registry.get('key_count', 1) for f in software)}."
         review = [f for f in selected if f.needs_review]
         if review:
-            description += "\n\nДля отмеченных ниже объектов SCleaner не может доказать, что программа удалена. Подтвердите это сами; не удаляйте данные программ, которыми пользуетесь."
+            description += "\n\nДля отмеченных ниже объектов GetClean не может доказать, что программа удалена. Подтвердите это сами; не удаляйте данные программ, которыми пользуетесь."
         if not self.confirm("Очистить выбранные объекты?", description, "Начать очистку", review):
             return
         settings = dict(self.settings)
@@ -689,7 +689,7 @@ class MainWindow(QMainWindow):
         self.text_dialog("Примечания к сканированию", "\n\n".join(notes) if notes else "Нет дополнительных примечаний. Работающие приложения, файлы моложе заданного возраста, исключения и ссылки не входят в список очистки.")
 
     def export_result(self, kind):
-        path, _ = QFileDialog.getSaveFileName(self, "Сохранить отчёт", f"SCleaner-{datetime.now():%Y-%m-%d}.json", "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, "Сохранить отчёт", f"GetClean-{datetime.now():%Y-%m-%d}.json", "JSON (*.json)")
         if path:
             try:
                 self.storage.write_json(Path(path), asdict(self.results[kind]))
@@ -737,14 +737,15 @@ class MainWindow(QMainWindow):
     def restore_registry(self):
         backups = []
         for record in self.storage.history():
-            for path in record.get("backups", []):
+            for recorded in record.get("backups", []):
                 try:
+                    path = str(self.storage.backup_path(recorded))
                     data = json.loads(Path(path).read_text(encoding="utf-8"))
                     backups.append((f"{data.get('label', 'Запись')} · {record.get('date', '')[:16]} · {data['hive']} · {data.get('view', '?')} бит", path))
                 except (OSError, ValueError, KeyError, TypeError):
                     continue
         if not backups:
-            self.message("Нет резервных копий", "Копии появляются после удаления записей реестра через SCleaner.")
+            self.message("Нет резервных копий", "Копии появляются после удаления записей реестра через GetClean.")
             return
         names = [f"{i + 1}. {name}" for i, (name, _) in enumerate(backups)]
         chosen, ok = QInputDialog.getItem(self, "Восстановление реестра", "Выберите запись:", names, 0, False)
@@ -832,13 +833,16 @@ class MainWindow(QMainWindow):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SCleaner for Windows")
+    parser = argparse.ArgumentParser(description="GetClean for Windows")
     parser.add_argument("--screenshot", type=Path, help="Save a screenshot and exit without scanning or cleaning")
     parser.add_argument("--page", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--data-dir", type=Path, help="Override application data directory")
     parser.add_argument("--license-test-config", type=Path, help="Explicitly enable test licensing using a public configuration file")
     parser.add_argument("--elevated", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.data_dir is None and args.screenshot is None:
+        # Before UAC: the unelevated user owns the old SCleaner folder and passes the result on.
+        args.data_dir = migrate_legacy_data(data_directory())
     try:
         elevation_options = {"screenshot": args.screenshot is not None, "elevated": args.elevated}
         if args.license_test_config:
@@ -848,14 +852,14 @@ def main():
     except OSError as error:
         if getattr(error, "winerror", None) != 1223:  # UAC cancellation closes the launcher quietly.
             error_app = QApplication(sys.argv[:1])
-            QMessageBox.critical(None, "SCleaner", f"Не удалось запустить SCleaner от имени администратора.\n\n{error}")
+            QMessageBox.critical(None, "GetClean", f"Не удалось запустить GetClean от имени администратора.\n\n{error}")
         return 1
     app = QApplication(sys.argv[:1])
     if os.environ.get("QT_QPA_PLATFORM") == "offscreen" and os.name == "nt":
         for font in ("segoeui.ttf", "segoeuib.ttf", "seguisb.ttf"):
             QFontDatabase.addApplicationFont(str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts" / font))
-    app.setApplicationName("SCleaner")
-    app.setOrganizationName("SCleaner")
+    app.setApplicationName("GetClean")
+    app.setOrganizationName("GetClean")
     app.setStyle("Fusion")
     app.setFont(QFont("Segoe UI", 10))
     storage = Storage(args.data_dir)
@@ -867,12 +871,12 @@ def main():
             if has_link_ancestor(storage.root, stop=storage.root):
                 raise OSError("папка данных является ссылкой или точкой подключения")
         except OSError as error:
-            QMessageBox.critical(None, "SCleaner", f"Не удалось открыть папку данных: {error}")
+            QMessageBox.critical(None, "GetClean", f"Не удалось открыть папку данных: {error}")
             return 1
         lock = QLockFile(str(storage.root / "app.lock"))
         lock.setStaleLockTime(0)
         if not lock.tryLock(100):
-            QMessageBox.information(None, "SCleaner уже открыт", "Используйте уже запущенное окно приложения.")
+            QMessageBox.information(None, "GetClean уже открыт", "Используйте уже запущенное окно приложения.")
             return 0
     try:
         license_config = LicenseConfig.test_file(args.license_test_config) if args.license_test_config else None

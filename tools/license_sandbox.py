@@ -6,9 +6,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, load_pem_private_key
 
-from scleaner.licensing import LicenseConfig, LicenseManager, encode64
-from scleaner.storage import Storage
-from scleaner_server.signing import issue_license
+from getclean.licensing import LicenseConfig, LicenseManager, encode64
+from getclean.storage import Storage
+from getclean_server.signing import issue_license
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +35,7 @@ def initialize(directory: Path, port=8765):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Initialize SCleaner TEST licensing; no production licenses")
+    parser = argparse.ArgumentParser(description="Initialize GetClean TEST licensing; no production licenses")
     parser.add_argument("--directory", type=Path, default=ROOT / "artifacts" / "pro-sandbox")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--issue-for", type=Path, help="Create an importable test license for this application data directory")
@@ -50,7 +50,7 @@ def main():
             parser.error("Use an isolated application data directory inside artifacts")
         manager = LicenseManager(Storage(target), LicenseConfig.test_file(config_path))
         document = issue_license(key, "local-test", manager.device_id())
-        output = config_path.parent / "test-license.sclicense"
+        output = config_path.parent / "test-license.gclicense"
         output.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"Importable TEST license: {output}")
         print(f"Application data directory: {target}")

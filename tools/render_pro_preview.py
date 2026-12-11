@@ -9,10 +9,10 @@ from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 
-from scleaner.app import MainWindow
-from scleaner.licensing import LicenseConfig
-from scleaner.storage import Storage
-from scleaner_server.signing import issue_license
+from getclean.app import MainWindow
+from getclean.licensing import LicenseConfig
+from getclean.storage import Storage
+from getclean_server.signing import issue_license
 from tools.license_sandbox import ROOT, initialize
 
 

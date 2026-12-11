@@ -13,11 +13,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from scleaner.app import MainWindow
-from scleaner.licensing import LicenseConfig
-from scleaner.storage import Storage
-from scleaner_server.server import SandboxHTTPServer, SandboxService
-from scleaner_server.signing import issue_license
+from getclean.app import MainWindow
+from getclean.licensing import LicenseConfig
+from getclean.storage import Storage
+from getclean_server.server import SandboxHTTPServer, SandboxService
+from getclean_server.signing import issue_license
 
 APP = QApplication.instance() or QApplication([])
 
@@ -58,7 +58,7 @@ class ProUITest(unittest.TestCase):
         self.window.pro_button.click()
         dialog = self.window.pro_dialog
         self.assertEqual(dialog.badge.text(), "Free")
-        path = self.root / "test.sclicense"
+        path = self.root / "test.gclicense"
         document = issue_license(self.private, "local-test", self.window.licenses.device_id())
         path.write_text(json.dumps(document))
         dialog.install_file(path)
@@ -73,7 +73,7 @@ class ProUITest(unittest.TestCase):
     def test_browser_checkout_confirmation_updates_pro_without_restart(self):
         self.window.open_pro_dialog()
         dialog = self.window.pro_dialog
-        with patch("scleaner.pro_dialog.QDesktopServices.openUrl", return_value=True) as open_url:
+        with patch("getclean.pro_dialog.QDesktopServices.openUrl", return_value=True) as open_url:
             dialog.buy_button.click()
             self.wait_task()
             token = open_url.call_args.args[0].toString().rsplit("/", 1)[-1]

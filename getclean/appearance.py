@@ -77,7 +77,7 @@ def make_accent_dialog(current, parent=None):
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(20, 20, 20, 20)
     layout.setSpacing(12)
-    layout.addWidget(label("Ваш цвет SCleaner", "section"))
+    layout.addWidget(label("Ваш цвет GetClean", "section"))
     layout.addWidget(label("Посмотрите, как меняется интерфейс, и сохраните понравившийся оттенок.", "muted", True))
     dialog.preview = Preview()
     layout.addWidget(dialog.preview)

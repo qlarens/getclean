@@ -18,7 +18,7 @@ import uuid
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from scleaner.licensing import LicenseError, read_document
+from getclean.licensing import LicenseError, read_document
 from .payments import StripeTestPayments
 from .signing import issue_license
 
@@ -149,17 +149,17 @@ class SandboxService:
 def checkout_page(row):
     token, csrf = escape(row["token"]), escape(row["csrf"])
     if row["status"] == "paid":
-        body = '<h1>Тестовая покупка подтверждена</h1><p>Ваш тестовый ключ:</p><code>' + escape(row["license_key"]) + '</code><p>Вернитесь в SCleaner и нажмите «Проверить покупку» или вставьте ключ в поле активации.</p>'
+        body = '<h1>Тестовая покупка подтверждена</h1><p>Ваш тестовый ключ:</p><code>' + escape(row["license_key"]) + '</code><p>Вернитесь в GetClean и нажмите «Проверить покупку» или вставьте ключ в поле активации.</p>'
     elif row["provider"] == "mock":
-        body = f'''<h1>SCleaner Pro</h1><p>Локальная проверка покупки и активации. Банковская карта не нужна.</p>
+        body = f'''<h1>GetClean Pro</h1><p>Локальная проверка покупки и активации. Банковская карта не нужна.</p>
         <p>Вы получите тестовую лицензию на 7 дней. Новые функции Pro ещё в разработке.</p>
         <form method="post" action="/checkout/{token}"><input type="hidden" name="csrf" value="{csrf}">
         <button name="action" value="pay">Подтвердить тестовую покупку</button>
         <button class="secondary" name="action" value="cancel">Отменить</button></form>'''
     else:
-        body = '<h1>Проверяем оплату</h1><p>Вернитесь в SCleaner и нажмите «Проверить покупку». Если вы отменили оплату, лицензия не будет выдана.</p><p>Подтверждение может поступить с задержкой.</p>'
+        body = '<h1>Проверяем оплату</h1><p>Вернитесь в GetClean и нажмите «Проверить покупку». Если вы отменили оплату, лицензия не будет выдана.</p><p>Подтверждение может поступить с задержкой.</p>'
     return '''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>SCleaner · Тестовая покупка</title><style>
+    <title>GetClean · Тестовая покупка</title><style>
     body{margin:0;background:#131620;color:#e9ecf5;font:16px/1.6 system-ui,sans-serif;display:grid;min-height:100vh;place-items:center}
     main{max-width:620px;margin:24px;padding:36px;background:#1b1f2b;border:1px solid #343b4e;border-radius:18px}
     .badge{color:#86e3c3;font-size:14px}h1{font-size:32px;line-height:1.2}p{color:#b8c0d2}
@@ -234,7 +234,7 @@ class SandboxHandler(BaseHTTPRequestHandler):
                 action = fields.get("action", [""])[0]
                 service.mock_payment(token, fields.get("csrf", [""])[0], action)
                 if action == "cancel":
-                    return self.reply(200, '<!doctype html><meta charset="utf-8"><title>SCleaner</title><p>Тестовая покупка отменена. Лицензия не выдана. Можно закрыть эту вкладку.</p>', html=True)
+                    return self.reply(200, '<!doctype html><meta charset="utf-8"><title>GetClean</title><p>Тестовая покупка отменена. Лицензия не выдана. Можно закрыть эту вкладку.</p>', html=True)
                 return self.reply(200, checkout_page(service.order(token)), html=True)
             if self.headers.get_content_type() != "application/json":
                 raise LicenseError("Ожидался JSON-запрос.")
@@ -258,7 +258,7 @@ class SandboxHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SCleaner loopback TEST activation service; never for production")
+    parser = argparse.ArgumentParser(description="GetClean loopback TEST activation service; never for production")
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--provider", choices=["mock", "stripe-test"], default="mock")
@@ -269,14 +269,14 @@ def main():
     payments = None
     if args.provider == "stripe-test":
         try:
-            payments = StripeTestPayments(os.environ.get("SCLEANER_STRIPE_SECRET_KEY", ""),
-                                          os.environ.get("SCLEANER_STRIPE_WEBHOOK_SECRET", ""),
-                                          os.environ.get("SCLEANER_STRIPE_PRICE_ID", ""))
+            payments = StripeTestPayments(os.environ.get("GETCLEAN_STRIPE_SECRET_KEY", ""),
+                                          os.environ.get("GETCLEAN_STRIPE_WEBHOOK_SECRET", ""),
+                                          os.environ.get("GETCLEAN_STRIPE_PRICE_ID", ""))
         except ValueError as error:
             parser.error(str(error))
     service = SandboxService(args.data_dir / "orders.sqlite3", key, payments=payments)
     with SandboxHTTPServer(("127.0.0.1", args.port), service) as server:
-        print(f"SCleaner TEST server: {server.origin} ({args.provider}). No live payments.", flush=True)
+        print(f"GetClean TEST server: {server.origin} ({args.provider}). No live payments.", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
