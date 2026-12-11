@@ -3,11 +3,12 @@ from datetime import datetime
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout
+from PySide6.QtWidgets import QFileDialog, QGridLayout, QHBoxLayout, QLineEdit
 
 from .activation import ActivationClient
+from .fluent import controls as ui
+from .fluent.theme import font
 from .licensing import LicenseError, read_limited
-from .widgets import button, card, label
 
 
 class LicenseTask(QThread):
@@ -27,35 +28,31 @@ class LicenseTask(QThread):
             self.failed.emit("Не удалось завершить активацию. Попробуйте ещё раз.")
 
 
-class ProDialog(QDialog):
+class ProDialog(ui.ContentDialog):
     license_changed = Signal()
 
     def __init__(self, manager, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, "", 560)
         self.manager = manager
         self.client = ActivationClient(manager)
         self.task = None
         self.setWindowTitle("GetClean · Free и Pro")
-        self.setMinimumWidth(520)
-        self.resize(560, 640)
         self.setModal(True)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 20, 22, 20)
-        layout.setSpacing(12)
         heading = QHBoxLayout()
-        heading.addWidget(label("GetClean под ваши задачи", "title"), 1)
-        self.badge = label("Free", "badge")
+        heading.setSpacing(12)
+        heading.addWidget(ui.label("GetClean Free и Pro", "subtitle"), 1)
+        self.badge = ui.Tag("Free", "accent")
         heading.addWidget(self.badge)
-        layout.addLayout(heading)
-        layout.addWidget(label("Ручная очистка остаётся бесплатной. Pro готовится к выпуску.", "subtitle", True))
+        self.body.addLayout(heading)
+        self.body.addWidget(ui.label("Ручная очистка остаётся бесплатной. Pro готовится к выпуску.", "body", "secondary", True))
 
-        comparison = card()
+        comparison = ui.Card(8)
         grid = QGridLayout(comparison)
-        grid.setContentsMargins(20, 18, 20, 18)
+        grid.setContentsMargins(16, 12, 16, 12)
         grid.setHorizontalSpacing(24)
-        grid.setVerticalSpacing(12)
+        grid.setVerticalSpacing(8)
         for col, title in enumerate(("Возможности", "Free", "Pro")):
-            grid.addWidget(label(title, "section"), 0, col)
+            grid.addWidget(ui.label(title, "body_strong"), 0, col)
         for row, (name, free, pro) in enumerate([
             ("Очистка и поиск крупных файлов", "Доступно", "Доступно"),
             ("История и восстановление реестра", "Доступно", "Доступно"),
@@ -63,52 +60,53 @@ class ProDialog(QDialog):
             ("Профили и собственные правила", "—", "В разработке"),
         ], 1):
             for col, text in enumerate((name, free, pro)):
-                grid.addWidget(label(text, "muted" if col else "", True), row, col)
+                grid.addWidget(ui.label(text, "body", "secondary" if col else None, True), row, col)
         grid.setColumnStretch(0, 1)
-        layout.addWidget(comparison)
+        self.body.addWidget(comparison)
         testing = manager.config.environment == "test"
-        layout.addWidget(label(
-            "Тестовый режим · деньги не списываются. Проверяем покупку и активацию; новые функции Pro ещё не доступны."
+        self.body.addWidget(ui.InfoBar(
+            "Тестовый режим" if testing else "",
+            "Деньги не списываются. Проверяем покупку и активацию; новые функции Pro ещё не доступны."
             if testing else "Продажи ещё не открыты. Здесь появится активация Pro после запуска платной версии.",
-            "note", True))
+            "warning" if testing else "info", closable=False))
 
-        self.status = label("", "muted", True)
-        layout.addWidget(self.status)
-        layout.addWidget(label("Активация лицензии", "section"))
+        self.status = ui.label("", "body", "secondary", True)
+        self.body.addWidget(self.status)
+        self.body.addWidget(ui.label("Активация лицензии", "body_strong"))
         entry = QHBoxLayout()
+        entry.setSpacing(8)
         self.key_input = QLineEdit()
+        self.key_input.setFont(font("body"))
         self.key_input.setPlaceholderText("Вставьте тестовый ключ SCT-…" if testing else "Лицензионный ключ")
         self.key_input.setMaxLength(90)
         self.key_input.setClearButtonEnabled(True)
-        self.activate_button = button("Активировать", self.activate, True)
+        self.activate_button = ui.button("Активировать", "accent", callback=self.activate)
         entry.addWidget(self.key_input, 1)
         entry.addWidget(self.activate_button)
-        layout.addLayout(entry)
+        self.body.addLayout(entry)
         self.key_input.returnPressed.connect(self.activate)
         actions = QHBoxLayout()
-        self.buy_button = button("Тестовая покупка" if testing else "Скоро в продаже", self.buy)
-        self.check_button = button("Проверить покупку", self.check_purchase)
-        self.import_button = button("Импорт лицензии…", self.import_license)
+        actions.setSpacing(8)
+        self.buy_button = ui.button("Тестовая покупка" if testing else "Скоро в продаже", icon="premium", callback=self.buy)
+        self.check_button = ui.button("Проверить покупку", icon="arrow_sync", callback=self.check_purchase)
+        self.import_button = ui.button("Импорт лицензии…", icon="arrow_import", callback=self.import_license)
         for item in (self.buy_button, self.check_button, self.import_button):
             actions.addWidget(item)
-        layout.addLayout(actions)
-        self.notice = label("", "muted", True)
+        actions.addStretch()
+        self.body.addLayout(actions)
+        self.notice = ui.label("", "body", "secondary", True)
         self.notice.setMinimumHeight(38)
-        layout.addWidget(self.notice)
-        self.device_label = label("", "small", True)
+        self.body.addWidget(self.notice)
+        self.device_label = ui.label("", "caption", "tertiary", True)
         if testing:
             try:
                 self.device_label.setText("Код этой установки: " + manager.device_id())
             except (LicenseError, OSError) as error:
                 self.notice.setText(str(error))
         self.device_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self.device_label)
-        layout.addStretch()
-        footer = QHBoxLayout()
-        footer.addWidget(label("Результаты очистки остаются на этом компьютере.", "small"), 1)
-        self.close_button = button("Закрыть", self.reject)
-        footer.addWidget(self.close_button)
-        layout.addLayout(footer)
+        self.body.addWidget(self.device_label)
+        self.body.addWidget(ui.label("Результаты очистки остаются на этом компьютере.", "caption", "tertiary", True))
+        self.close_button = self.add_button("Закрыть", self.reject)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(30000)
@@ -121,6 +119,7 @@ class ProDialog(QDialog):
     def refresh(self):
         state = self.manager.state()
         self.badge.setText(state.title)
+        self.badge.set_tone("success" if state.is_pro else "accent")
         if state.is_pro:
             until = datetime.fromtimestamp(state.expires_at).strftime("%d.%m.%Y %H:%M") if state.expires_at else "бессрочно"
             self.status.setText(f"Лицензия активна · {until}\nАктивация сохранена. Повторный запуск работает без подключения к серверу.")

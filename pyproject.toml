@@ -20,4 +20,4 @@ getclean = "getclean.app:main"
 include = ["getclean", "getclean.*"]
 
 [tool.setuptools.package-data]
-getclean = ["assets/*.svg", "databases/*.ini", "fluent/icons/*.svg"]
+getclean = ["databases/*.ini", "fluent/icons/*.svg"]

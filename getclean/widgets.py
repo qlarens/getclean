@@ -1,146 +1,32 @@
+"""Scan results: a grouped WinUI list (category → program → files) over a flat list of findings."""
 from __future__ import annotations
 
 from html import escape
 import os
 from pathlib import Path
-import shutil
 import subprocess
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRectF, QSize, QSortFilterProxyModel, Qt, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QMenu, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView, QVBoxLayout, QWidget)
+from PySide6.QtCore import QAbstractItemModel, QAbstractTableModel, QEvent, QModelIndex, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QDesktopServices, QFontMetricsF, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLineEdit, QStackedLayout, QStyle, QStyledItemDelegate,
+                               QTreeView, QVBoxLayout, QWidget)
 
 from .catalog import CATEGORIES
+from .fluent import controls as ui
+from .fluent.theme import font, rgba
+from .models import count_text, size_text
 from .safety import windows_directory
-from .models import size_text
 
-PATHS = {
-    "home": '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
-    "spark": '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/><path d="M20 2v4M18 4h4"/>',
-    "globe": '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
-    "grid": '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
-    "file": '<path d="M14 3H5v18h14V8Z"/><path d="M14 3v5h5M8 12h8M8 16h5"/>',
-    "chip": '<rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4" rx="1"/>',
-    "folder": '<path d="M3 7V4h6l3 3h9v13H3Z"/>',
-    "box": '<path d="m3 7 9-4 9 4v10l-9 4-9-4Z"/><path d="m3 7 9 4 9-4M12 11v10"/>',
-    "layers": '<path d="m12 3 10 5-10 5L2 8Zm-9 10 9 5 9-5M3 18l9 5 9-5"/>',
-    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/>',
-    "settings": '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="BG"/><circle cx="15" cy="17" r="3" fill="BG"/>',
-    "shield": '<path d="m12 2 8 3v7c0 5-8 10-8 10S4 17 4 12V5Z"/><path d="m8 12 3 3 5-6"/>',
-    "arrow": '<path d="M4 12h16m-6-6 6 6-6 6"/>',
-    "search": '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',
-    "disk": '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="10" r="4"/><path d="M7 17h.01M11 17h6"/>',
-    "check": '<path d="m5 12 4 4L19 6"/>',
-    "chevron": '<path d="m9 6 6 6-6 6"/>',
-    "download": '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
-    "trash": '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
-    "database": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-    "drop": '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/><path d="M9 15a3 3 0 0 0 3 3"/>',
-}
 ITEM_ROLE = Qt.ItemDataRole.UserRole + 1
-MUTED = "#8f99ae"
-
-
-def glyph_pixmap(name, color="#a99cff", size=22, background="#10131b") -> QPixmap:
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{PATHS.get(name, PATHS["spark"]).replace("BG", background)}</svg>'
-    pixmap = QPixmap(size * 2, size * 2)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    QSvgRenderer(svg.encode()).render(painter)
-    painter.end()
-    pixmap.setDevicePixelRatio(2)
-    return pixmap
-
-
-def icon(name, color="#a99cff", size=22, background="#10131b") -> QIcon:
-    return QIcon(glyph_pixmap(name, color, size, background))
-
-
-def tab_icon(name, accent) -> QIcon:
-    result = QIcon(glyph_pixmap(name, "#8b94a8", 20))
-    result.addPixmap(glyph_pixmap(name, accent, 20), QIcon.Mode.Normal, QIcon.State.On)
-    return result
-
-
-def label(text="", name="", wrap=False):
-    result = QLabel(text)
-    result.setTextFormat(Qt.TextFormat.PlainText)
-    if name:
-        result.setObjectName(name)
-    result.setWordWrap(wrap)
-    return result
-
-
-def button(text, callback=None, primary=False, glyph=None):
-    result = QPushButton(text)
-    result.setCursor(Qt.CursorShape.PointingHandCursor)
-    if primary:
-        result.setObjectName("primary")
-    if glyph:
-        result.setProperty("glyph", glyph)
-        result.setIcon(icon(glyph, "#201831" if primary else "#b8afd7", 18))
-        result.setIconSize(QSize(17, 17))
-    if callback:
-        result.clicked.connect(callback)
-    return result
-
-
-def icon_button(glyph, tooltip, callback=None):
-    result = button("", callback, glyph=glyph)
-    result.setObjectName("icon")
-    result.setToolTip(tooltip)
-    result.setAccessibleName(tooltip)
-    result.setFixedSize(34, 34)
-    return result
-
-
-def card(name="card"):
-    result = QFrame()
-    result.setObjectName(name)
-    return result
-
-
-class DiskRing(QWidget):
-    def __init__(self, diameter=136, parent=None):
-        super().__init__(parent)
-        self.diameter = diameter
-        self.setFixedSize(diameter + 12, diameter + 12)
-        self.disk_path = Path(os.environ.get("SystemRoot", str(Path.home()))).anchor or str(Path.home())
-        self.usage = None
-        self.accent = "#a497ff"
-        self.refresh()
-
-    def refresh(self):
-        try:
-            self.usage = shutil.disk_usage(self.disk_path)
-        except OSError:
-            self.usage = None
-        self.update()
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        d, cx, cy = self.diameter, self.width() / 2, self.height() / 2
-        ring = QRectF(cx - d / 2, cy - d / 2, d, d)
-        painter.setPen(QPen(QColor("#373b50"), 10, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.drawArc(ring, 0, 360 * 16)
-        if self.usage:
-            painter.setPen(QPen(QColor(self.accent), 10, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawArc(ring, 90 * 16, -int(self.usage.used / self.usage.total * 360 * 16))
-        text = QRectF(cx - d / 2, cy - d * 0.27, d, d * 0.17)
-        for offset, size, weight, color, value in (
-                (0, 8, QFont.Weight.Normal, "#a7b0c6", "СВОБОДНО"),
-                (d * 0.17, 16, QFont.Weight.DemiBold, "#f0effc", size_text(self.usage.free) if self.usage else "—"),
-                (d * 0.37, 8, QFont.Weight.Normal, "#a7b0c6", "Диск " + self.disk_path.rstrip("\\/"))):
-            painter.setPen(QColor(color))
-            painter.setFont(QFont("Segoe UI", size, weight))
-            painter.drawText(text.translated(0, offset), Qt.AlignmentFlag.AlignCenter, value)
-        painter.end()
+NODE_ROLE = Qt.ItemDataRole.UserRole + 2
+GLYPHS = {"browsers": "globe", "apps": "apps", "temp": "document", "system": "developer_board", "orphans": "box",
+          "registry": "key", "empty": "folder", "databases": "database", "large": "document"}
+FILES = ("файл", "файла", "файлов")
+OBJECTS = ("объект", "объекта", "объектов")
 
 
 class FindingModel(QAbstractTableModel):
+    """The findings of one scan; the list the cleanup acts on."""
     selection_changed = Signal()
     HEADERS = ["", "ОБЪЕКТ", "КАТЕГОРИЯ", "РАЗМЕР", "РАСПОЛОЖЕНИЕ"]
 
@@ -175,17 +61,10 @@ class FindingModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.CheckStateRole and column == 0 and not self.readonly:
             return Qt.CheckState.Checked if item.selected else Qt.CheckState.Unchecked
         if role == Qt.ItemDataRole.DisplayRole:
-            category = "Ручная проверка" if item.needs_review else CATEGORIES.get(item.category, ("Крупный файл",))[0]
-            return ["", item.label, category, size_text(item.size) if item.kind not in ("registry", "directory") else "—", item.path][column]
-        if role == Qt.ItemDataRole.UserRole:
-            return item.size if column == 3 else str(self.data(index, Qt.ItemDataRole.DisplayRole)).casefold()
+            return ["", item.label, category_title(item), size_text(item.size) if has_size(item) else "—", item.path][column]
         if role == Qt.ItemDataRole.ToolTipRole:
-            # Names come from the file system and registry: never let Qt render them as rich text.
-            return "<p style='white-space:pre-wrap'>" + escape(f"{item.path}\n\n{item.details}") + "</p>"
-        if role == Qt.ItemDataRole.TextAlignmentRole and column == 3:
-            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        if role == Qt.ItemDataRole.ForegroundRole:
-            return QColor("#d8be91" if item.kind in ("registry", "directory", "tree") else "#a9b3c9" if column in (2, 4) else "#e8eaf4")
+            return tooltip(item)
+        return None
 
     def flags(self, index):
         flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
@@ -202,120 +81,506 @@ class FindingModel(QAbstractTableModel):
         return False
 
 
-class FindingDelegate(QStyledItemDelegate):
-    """Two lines in one narrow column: the name, then category and path."""
-
-    def paint(self, painter, option, index):
-        options = QStyleOptionViewItem(option)
-        self.initStyleOption(options, index)
-        options.text = ""
-        widget = option.widget
-        (widget.style() if widget else QApplication.style()).drawControl(QStyle.ControlElement.CE_ItemViewItem, options, painter, widget)
-        item = index.data(ITEM_ROLE)
-        if item is None:
-            return
-        rect = option.rect.adjusted(8, 4, -6, -4)
-        top = rect.adjusted(0, 0, 0, -rect.height() // 2)
-        bottom = rect.adjusted(0, rect.height() // 2, 0, 0)
-        detail = item.path if index.model().sourceModel().readonly else f"{index.siblingAtColumn(2).data()} · {item.path}"
-        painter.save()
-        font = QFont(option.font)
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
-        painter.setPen(index.data(Qt.ItemDataRole.ForegroundRole))
-        painter.drawText(top, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         QFontMetrics(font).elidedText(item.label, Qt.TextElideMode.ElideRight, top.width()))
-        small = QFont(option.font)
-        small.setPointSizeF(max(7.0, option.font.pointSizeF() * 0.88))
-        painter.setFont(small)
-        painter.setPen(QColor(MUTED))
-        painter.drawText(bottom, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                         QFontMetrics(small).elidedText(detail, Qt.TextElideMode.ElideMiddle, bottom.width()))
-        painter.restore()
+def category_title(item) -> str:
+    return "Ручная проверка" if item.needs_review else CATEGORIES.get(item.category, ("Крупный файл",))[0]
 
 
-class FindingFilter(QSortFilterProxyModel):
+def has_size(item) -> bool:
+    return item.kind not in ("registry", "directory")
+
+
+def tooltip(item) -> str:
+    # Names come from the file system and registry: never let Qt render them as rich text.
+    return "<p style='white-space:pre-wrap'>" + escape(f"{item.path}\n\n{item.details}".strip()) + "</p>"
+
+
+class Filter:
+    """Which findings are shown: a category and a search query."""
+
     def __init__(self):
-        super().__init__()
         self.category = ""
         self.query = ""
-        self.setSortRole(Qt.ItemDataRole.UserRole)
 
-    def filterAcceptsRow(self, row, parent):
-        item = self.sourceModel().items[row]
+    def accepts(self, item) -> bool:
         return (not self.category or item.category == self.category) and (not self.query or self.query in (item.path + " " + item.label).casefold())
 
 
-class FindingsTable(QWidget):
-    def __init__(self, readonly=False, categories=(), parent=None):
+class Node:
+    __slots__ = ("parent", "children", "finding", "key", "title", "subtitle", "glyph", "size", "count", "selected",
+                 "selectable", "row", "depth", "sized")
+
+    def __init__(self, parent=None, key=None, title="", glyph="", finding=None, depth=-1):
+        self.parent, self.key, self.title, self.glyph, self.finding, self.depth = parent, key, title, glyph, finding, depth
+        self.children: list[Node] = []
+        self.subtitle = ""
+        self.size = self.count = self.selected = self.selectable = self.row = 0
+        self.sized = True
+
+    def leaves(self):
+        if self.finding is not None:
+            yield self.finding
+        for child in self.children:
+            yield from child.leaves()
+
+    @property
+    def state(self):
+        if self.selected == 0:
+            return Qt.CheckState.Unchecked
+        return Qt.CheckState.Checked if self.selected == self.count else Qt.CheckState.PartiallyChecked
+
+
+class GroupModel(QAbstractItemModel):
+    """A tree over the visible findings: grouped by category, then by program and folder."""
+    refreshed = Signal()
+
+    def __init__(self, source: FindingModel, view_filter: Filter, levels=("category", "target"), unit=FILES):
+        super().__init__()
+        self.source, self.filter, self.levels, self.unit = source, view_filter, tuple(levels), unit
+        self.root = Node()
+        source.selection_changed.connect(self.recount)
+
+    # Building -------------------------------------------------------------
+
+    def visible(self):
+        return [item for item in self.source.items if self.filter.accepts(item)]
+
+    def rebuild(self):
+        self.beginResetModel()
+        root = Node()
+        lookup = {}
+        for item in self.visible():
+            node, path = root, ()
+            for depth, level in enumerate(self.levels):
+                key = item.category if level == "category" else (item.label, item.root)
+                path += (key,)
+                child = lookup.get(path)
+                if child is None:
+                    if level == "category":
+                        child = Node(node, key, CATEGORIES.get(key, ("Другое",))[0], GLYPHS.get(key, "document"), depth=depth)
+                    else:
+                        child = Node(node, key, item.label, depth=depth)
+                        child.subtitle = item.root
+                    lookup[path] = child
+                    node.children.append(child)
+                node = child
+            node.children.append(Node(node, item.id, self.leaf_title(item), finding=item, depth=len(self.levels)))
+        self.finish(root)
+        self.root = root
+        self.endResetModel()
+        self.refreshed.emit()
+
+    def leaf_title(self, item):
+        if "target" in self.levels and item.root and item.path.startswith(item.root):
+            return item.path[len(item.root):].lstrip("\\/") or os.path.basename(item.path)
+        return item.label
+
+    def finish(self, node):
+        if node.finding is not None:
+            node.size = node.finding.size
+            node.sized = has_size(node.finding)
+            node.count = 1
+            self.count_selection(node)
+            return
+        for child in node.children:
+            self.finish(child)
+        node.children.sort(key=lambda n: (-n.size, n.title.casefold()))
+        for row, child in enumerate(node.children):
+            child.row = row
+        node.size = sum(c.size for c in node.children)
+        node.count = sum(c.count for c in node.children)
+        node.sized = any(c.sized for c in node.children)
+        if node.depth == 0 and node.children:
+            # Program names without profiles: "Google Chrome", not "Google Chrome · Default".
+            programs = list(dict.fromkeys(c.title.split(" · ")[0] for c in node.children))
+            names = programs[:3]
+            more = len(programs) - len(names)
+            node.subtitle = ", ".join(names) + (f" и ещё {more}" if more > 0 else "")
+        self.count_selection(node)
+
+    def count_selection(self, node):
+        if node.finding is not None:
+            node.selected = int(node.finding.selected)
+            node.selectable = int(not node.finding.needs_review)
+            return
+        node.selected = sum(c.selected for c in node.children)
+        node.selectable = sum(c.selectable for c in node.children)
+
+    def recount(self):
+        def walk(node):
+            for child in node.children:
+                walk(child)
+            self.count_selection(node)
+        walk(self.root)
+        self.refreshed.emit()
+
+    # Model ----------------------------------------------------------------
+
+    def node(self, index) -> Node:
+        return index.internalPointer() if index.isValid() else self.root
+
+    def index(self, row, column, parent=QModelIndex()):
+        node = self.node(parent)
+        if 0 <= row < len(node.children) and column == 0:
+            return self.createIndex(row, 0, node.children[row])
+        return QModelIndex()
+
+    def parent(self, index=QModelIndex()):
+        if not index.isValid():
+            return QModelIndex()
+        parent = index.internalPointer().parent
+        if parent is None or parent is self.root:
+            return QModelIndex()
+        return self.createIndex(parent.row, 0, parent)
+
+    def rowCount(self, parent=QModelIndex()):
+        return len(self.node(parent).children)
+
+    def columnCount(self, parent=QModelIndex()):
+        return 1
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid():
+            return None
+        node = index.internalPointer()
+        if role == NODE_ROLE:
+            return node
+        if role == ITEM_ROLE:
+            return node.finding
+        if role == Qt.ItemDataRole.DisplayRole:
+            return node.title
+        if role == Qt.ItemDataRole.ToolTipRole and node.finding is not None:
+            return tooltip(node.finding)
+        if role == Qt.ItemDataRole.CheckStateRole and not self.source.readonly:
+            return node.state
+        return None
+
+    def flags(self, index):
+        return Qt.ItemFlag.ItemIsEnabled
+
+    def can_check(self, node) -> bool:
+        return not self.source.readonly and (node.finding is not None or node.selectable > 0 or node.selected > 0)
+
+    def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
+        if role != Qt.ItemDataRole.CheckStateRole or self.source.readonly or not index.isValid():
+            return False
+        node = index.internalPointer()
+        checked = value == Qt.CheckState.Checked or value == Qt.CheckState.Checked.value
+        if node.finding is not None:
+            node.finding.selected = checked
+        else:
+            # Like "select all": items that need review are only ever selected one by one.
+            for item in node.leaves():
+                if not checked or not item.needs_review:
+                    item.selected = checked
+        self.source.selection_changed.emit()
+        return True
+
+
+class FindingDelegate(QStyledItemDelegate):
+    """Paints rows as WinUI cards: a category header with attached rows below it."""
+    GAP = 8
+
+    def __init__(self, view: FindingsView):
+        super().__init__(view)
+        self.view = view
+
+    def grouped(self, model):
+        return bool(model.levels)
+
+    def geometry(self, option, index, node):
+        model = index.model()
+        rect = QRectF(option.rect)
+        first_in_block = node.depth == 0 if self.grouped(model) else index.row() == 0
+        if self.grouped(model) and node.depth == 0 and index.row() > 0:
+            rect.adjust(0, self.GAP, 0, 0)
+        elif not first_in_block:
+            rect.adjust(0, 1, 0, 0)
+        below = self.view.indexBelow(index)
+        last_in_block = not below.isValid() or (self.grouped(model) and below.internalPointer().depth == 0)
+        return rect.adjusted(0, 0, -1, 0), first_in_block, last_in_block
+
+    def checkbox_rect(self, rect: QRectF, node) -> QRectF:
+        return QRectF(rect.left() + 16 + 36 * max(0, node.depth), rect.center().y() - 10, 20, 20)
+
+    def sizeHint(self, option, index):
+        node = index.data(NODE_ROLE)
+        model = index.model()
+        if not self.grouped(model):
+            height = 52
+        elif node.depth == 0:
+            height = 64 + (self.GAP if index.row() > 0 else 0)
+        elif node.finding is None or (node.finding is not None and "target" not in model.levels):
+            height = 52
+        else:
+            height = 40
+        return QSize(200, height + (0 if node.depth == 0 and self.grouped(model) else 1))
+
+    def paint(self, painter, option, index):
+        node = index.data(NODE_ROLE)
+        if node is None:
+            return
+        p = ui.P()
+        model = index.model()
+        rect, first, last = self.geometry(option, index, node)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        header = self.grouped(model) and node.depth == 0
+        expanded = node.children and self.view.isExpanded(index)
+        path = ui.rounded(rect.adjusted(.5, .5, -.5, -.5), 4, (first, first, last and not expanded, last and not expanded))
+        painter.fillPath(path, rgba(p.card if header or not self.grouped(model) else p.card_secondary))
+        if option.state & QStyle.StateFlag.State_MouseOver:
+            painter.fillPath(path, rgba(p.subtle_hover))
+        painter.setPen(QPen(rgba(p.card_stroke), 1))
+        painter.drawPath(path)
+        x = rect.left() + 16 + 36 * max(0, node.depth)
+        if not model.source.readonly:
+            enabled = model.can_check(node) and self.view.isEnabled()
+            hover = option.state & QStyle.StateFlag.State_MouseOver and self.checkbox_rect(rect, node).contains(self.view.hover_point)
+            ui.paint_check(painter, self.checkbox_rect(rect, node).adjusted(.5, .5, -.5, -.5), node.state, enabled, bool(hover))
+            x += 36
+        if header or not self.grouped(model):
+            glyph = node.glyph or GLYPHS.get(node.finding.category if node.finding else "", "document")
+            painter.drawPixmap(QPointF(x, rect.center().y() - 10), ui.icon_pixmap(glyph, p.text, 20, False, painter.device().devicePixelRatioF()))
+            x += 36
+        right = rect.right() - 16
+        if node.children:
+            painter.save()
+            painter.translate(right - 8, rect.center().y())
+            painter.rotate(180 if expanded else 0)
+            painter.drawPixmap(QPointF(-8, -8), ui.icon_pixmap("chevron_down", p.text, 16, False, painter.device().devicePixelRatioF()))
+            painter.restore()
+            right -= 32
+        # Size and count on the right.
+        size = size_text(node.size) if node.sized else ""
+        metrics = QFontMetricsF(font("body_strong"))
+        size_width = 0.0
+        if node.finding is None:
+            count = count_text(node.count, model.unit)
+            caption = QFontMetricsF(font("caption"))
+            size_width = max(metrics.horizontalAdvance(size), caption.horizontalAdvance(count))
+            if size:
+                painter.setFont(font("body_strong"))
+                painter.setPen(rgba(p.text))
+                painter.drawText(QRectF(right - size_width, rect.top(), size_width, rect.height() / 2 + 2),
+                                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, size)
+                painter.setFont(font("caption"))
+                painter.setPen(rgba(p.text_secondary))
+                painter.drawText(QRectF(right - size_width, rect.center().y() + 2, size_width, rect.height() / 2 - 2),
+                                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop, count)
+            else:
+                painter.setFont(font("caption"))
+                painter.setPen(rgba(p.text_secondary))
+                painter.drawText(QRectF(right - size_width, rect.top(), size_width, rect.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, count)
+        elif size:
+            body = QFontMetricsF(font("body"))
+            size_width = body.horizontalAdvance(size)
+            painter.setFont(font("body"))
+            painter.setPen(rgba(p.text_secondary))
+            painter.drawText(QRectF(right - size_width, rect.top(), size_width, rect.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, size)
+        right -= size_width + (16 if size_width else 0)
+        if node.finding is not None and node.finding.needs_review:
+            tag = "Проверка"
+            tag_font = font("caption", 12, 600)
+            width = QFontMetricsF(tag_font).horizontalAdvance(tag) + 16
+            tag_rect = QRectF(right - width, rect.center().y() - 11, width, 22)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(rgba(p.caution_bg))
+            painter.drawRoundedRect(tag_rect, 4, 4)
+            painter.setFont(tag_font)
+            painter.setPen(rgba(p.caution))
+            painter.drawText(tag_rect, Qt.AlignmentFlag.AlignCenter, tag)
+            right -= width + 12
+        # Title and subtitle.
+        width = max(10.0, right - x)
+        subtitle = node.subtitle if node.finding is None else ("" if "target" in model.levels else node.finding.path)
+        title_font = font("body_strong" if header else "body")
+        painter.setFont(title_font)
+        painter.setPen(rgba(p.text))
+        title = QFontMetricsF(title_font).elidedText(node.title, Qt.TextElideMode.ElideMiddle if node.finding else Qt.TextElideMode.ElideRight, width)
+        if subtitle:
+            painter.drawText(QRectF(x, rect.top(), width, rect.height() / 2 + 1), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title)
+            painter.setFont(font("caption"))
+            painter.setPen(rgba(p.text_secondary if header else p.text_tertiary))
+            elide = Qt.TextElideMode.ElideRight if header else Qt.TextElideMode.ElideMiddle
+            painter.drawText(QRectF(x, rect.center().y() + 1, width, rect.height() / 2 - 1), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+                             QFontMetricsF(font("caption")).elidedText(subtitle, elide, width))
+        else:
+            painter.drawText(QRectF(x, rect.top(), width, rect.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title)
+        painter.restore()
+
+    def editorEvent(self, event, model, option, index):
+        node = index.data(NODE_ROLE)
+        if node is None:
+            return False
+        if event.type() == QEvent.Type.MouseButtonPress:
+            return event.button() == Qt.MouseButton.LeftButton
+        if event.type() == QEvent.Type.MouseButtonDblClick:
+            return node.finding is None
+        if event.type() != QEvent.Type.MouseButtonRelease or event.button() != Qt.MouseButton.LeftButton:
+            return False
+        rect, _, _ = self.geometry(option, index, node)
+        if not model.source.readonly and self.checkbox_rect(rect, node).adjusted(-8, -8, 8, 8).contains(event.position()):
+            if model.can_check(node):
+                model.setData(index, Qt.CheckState.Unchecked if node.state == Qt.CheckState.Checked else Qt.CheckState.Checked,
+                              Qt.ItemDataRole.CheckStateRole)
+            return True
+        if node.children:
+            self.view.setExpanded(index, not self.view.isExpanded(index))
+            return True
+        return False
+
+
+class FindingsView(QTreeView):
+    def __init__(self, parent=None):
         super().__init__(parent)
+        self.hover_point = QPointF(-1, -1)
+        self.setHeaderHidden(True)
+        self.setRootIsDecorated(False)
+        self.setIndentation(0)
+        self.setUniformRowHeights(False)
+        self.setExpandsOnDoubleClick(False)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.verticalScrollBar().setSingleStep(24)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setMouseTracking(True)
+        self.setFrameShape(QTreeView.Shape.NoFrame)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.viewport().setAutoFillBackground(False)
+        self.setAllColumnsShowFocus(False)
+
+    def mouseMoveEvent(self, event):
+        self.hover_point = event.position()
+        self.viewport().update()
+        super().mouseMoveEvent(event)
+
+    def keyPressEvent(self, event):
+        index = self.currentIndex()
+        model = self.model()
+        if index.isValid() and event.key() == Qt.Key.Key_Space and isinstance(model, GroupModel):
+            node = index.internalPointer()
+            if model.can_check(node):
+                model.setData(index, Qt.CheckState.Unchecked if node.state == Qt.CheckState.Checked else Qt.CheckState.Checked,
+                              Qt.ItemDataRole.CheckStateRole)
+            return
+        if index.isValid() and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if model.hasChildren(index):
+                self.setExpanded(index, not self.isExpanded(index))
+            else:
+                self.doubleClicked.emit(index)
+            return
+        super().keyPressEvent(event)
+
+    def drawBranches(self, painter, rect, index):
+        pass
+
+
+class FindingsTable(QWidget):
+    """Category filter, grouped results and an empty state. The page places `search` in its command bar."""
+
+    def __init__(self, readonly=False, categories=(), levels=("category", "target"), unit=FILES,
+                 empty_text="Запустите сканирование — здесь появится подробный список.", parent=None):
+        super().__init__(parent)
+        self.categories = list(categories)
         self.model = FindingModel(readonly)
-        self.proxy = FindingFilter()
-        self.proxy.setSourceModel(self.model)
+        self.filter = Filter()
+        self.groups = GroupModel(self.model, self.filter, () if readonly else levels, unit)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(6)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Поиск по названию или пути…")
+        self.search = QLineEdit(self)
+        self.search.setFont(font("body"))
+        self.search.setPlaceholderText("Поиск по названию или пути")
         self.search.setClearButtonEnabled(True)
+        self.search.setAccessibleName("Поиск по названию или пути")
         self.search.textChanged.connect(self.filter_changed)
-        toolbar.addWidget(self.search, 1)
-        self.category = QComboBox()
-        self.category.addItem("Все категории", "")
-        for key in categories:
-            self.category.addItem(CATEGORIES[key][0], key)
-        self.category.currentIndexChanged.connect(self.filter_changed)
-        if not readonly:
-            toolbar.addWidget(self.category)
-            for text, value, tip in (("Все", True, "Отметить видимые (кроме требующих проверки)"), ("Снять", False, "Снять отметку с видимых")):
-                choice = button(text, lambda checked=False, v=value: self.select_visible(v))
-                choice.setToolTip(tip)
-                toolbar.addWidget(choice)
-        layout.addLayout(toolbar)
-        self.table = QTableView()
-        self.table.setModel(self.proxy)
-        self.table.setItemDelegateForColumn(1, FindingDelegate(self.table))
-        self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(44)
-        self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(True)
-        self.table.setSortingEnabled(True)
-        self.table.setWordWrap(False)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.selector = ui.SelectorBar()
+        self.selector.changed.connect(self.filter_changed)
+        self.selector.hide()
+        self.selector_keys = [""]
+        layout.addWidget(self.selector)
+        self.stack = QStackedLayout()
+        self.table = FindingsView()
+        self.table.setModel(self.groups)
+        self.table.setItemDelegate(FindingDelegate(self.table))
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.context_menu)
         self.table.doubleClicked.connect(self.details)
-        header = self.table.horizontalHeader()
-        header.setMinimumSectionSize(30)
-        header.resizeSection(0, 34)
-        header.resizeSection(3, 84)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        for column in (2, 4) if not readonly else (0, 2, 4):
-            self.table.hideColumn(column)
-        self.table.sortByColumn(3, Qt.SortOrder.DescendingOrder)
         self.table.setMinimumHeight(180)
-        layout.addWidget(self.table, 1)
-        self.empty = label("Запустите сканирование — здесь появится подробный список.", "muted")
+        self.groups.refreshed.connect(self.table.viewport().update)
+        self.stack.addWidget(self.table)
+        self.placeholder = QWidget()
+        column = QVBoxLayout(self.placeholder)
+        column.addStretch()
+        self.empty_icon = ui.Icon("search" if not readonly else "data_pie", 32, "tertiary")
+        column.addWidget(self.empty_icon, 0, Qt.AlignmentFlag.AlignHCenter)
+        column.addSpacing(8)
+        self.empty = ui.label(empty_text, "body", "secondary", True)
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.empty)
+        column.addWidget(self.empty)
+        column.addStretch(2)
+        self.stack.addWidget(self.placeholder)
+        self.stack.setCurrentWidget(self.placeholder)
+        layout.addLayout(self.stack, 1)
+
+    @property
+    def readonly(self):
+        return self.model.readonly
 
     def set_items(self, items):
         self.model.set_items(items)
-        self.empty.setVisible(not items)
+        totals = {}
+        for item in items:
+            totals[item.category] = totals.get(item.category, 0) + item.size
+        keys = [k for k in self.categories if k in totals] + sorted(k for k in totals if k not in self.categories)
+        self.selector_keys = [""] + keys
+        self.selector.set_items([f"Все · {size_text(sum(totals.values()))}"] + [CATEGORIES.get(k, ("Другое",))[0] for k in keys])
+        self.selector.setVisible(not self.readonly and len(keys) > 1)
+        self.filter.category = ""
+        self.refresh(expand_single=True)
         self.empty.setText("Подходящих объектов не найдено." if not items else "")
 
+    def refresh(self, expand_single=False):
+        expanded = self.expanded_keys()
+        self.groups.rebuild()
+        top = self.groups.rowCount()
+        for row in range(top):
+            index = self.groups.index(row, 0)
+            node = index.internalPointer()
+            if (node.key,) in expanded or (expand_single and top == 1) or (self.filter.query and node.children):
+                self.table.setExpanded(index, True)
+            for child_row in range(self.groups.rowCount(index)):
+                child = self.groups.index(child_row, 0, index)
+                if (node.key, child.internalPointer().key) in expanded:
+                    self.table.setExpanded(child, True)
+        self.stack.setCurrentWidget(self.table if self.groups.rowCount() else self.placeholder)
+
+    def expanded_keys(self):
+        keys = set()
+        for row in range(self.groups.rowCount()):
+            index = self.groups.index(row, 0)
+            if self.table.isExpanded(index):
+                key = index.internalPointer().key
+                keys.add((key,))
+                for child_row in range(self.groups.rowCount(index)):
+                    child = self.groups.index(child_row, 0, index)
+                    if self.table.isExpanded(child):
+                        keys.add((key, child.internalPointer().key))
+        return keys
+
     def filter_changed(self, *_):
-        self.proxy.query = self.search.text().casefold()
-        self.proxy.category = self.category.currentData()
-        self.proxy.invalidate()
+        self.filter.query = self.search.text().casefold()
+        self.filter.category = self.selector_keys[self.selector.current] if self.selector.current < len(self.selector_keys) else ""
+        self.refresh()
+        if not self.groups.rowCount() and self.model.items:
+            self.empty.setText("Ничего не найдено. Измените запрос или категорию.")
+
+    def visible_items(self):
+        return self.groups.visible()
 
     def select_visible(self, selected):
-        for row in range(self.proxy.rowCount()):
-            source = self.proxy.mapToSource(self.proxy.index(row, 0))
-            item = self.model.items[source.row()]
+        for item in self.visible_items():
             if selected and item.needs_review:
                 continue
             item.selected = selected
@@ -324,42 +589,51 @@ class FindingsTable(QWidget):
         self.model.selection_changed.emit()
 
     def current_item(self, index):
-        return self.model.items[self.proxy.mapToSource(index).row()] if index.isValid() else None
+        return index.data(ITEM_ROLE) if index.isValid() else None
 
     def details(self, index):
         item = self.current_item(index)
         if item:
-            dialog = QDialog(self)
-            dialog.setWindowTitle("Сведения об объекте")
-            dialog.resize(500, 240)
-            layout = QVBoxLayout(dialog)
-            layout.setContentsMargins(20, 20, 20, 20)
-            layout.addWidget(label(item.label, "section", True))
-            path = label(item.path, "muted", True)
+            dialog = ui.ContentDialog(self, item.label, 480)
+            path = ui.label(item.path, "body", "secondary", True)
             path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            layout.addWidget(path)
-            layout.addWidget(label(item.details, "note", True))
-            layout.addWidget(button("Закрыть", dialog.accept))
+            dialog.body.addWidget(path)
+            if item.details:
+                dialog.body.addWidget(ui.InfoBar("", item.details, "warning" if item.needs_review else "info", closable=False))
+            dialog.add_button("Закрыть", dialog.accept)
             dialog.exec()
 
     def context_menu(self, position):
-        item = self.current_item(self.table.indexAt(position))
-        if not item:
+        index = self.table.indexAt(position)
+        node = index.data(NODE_ROLE) if index.isValid() else None
+        if node is None:
             return
-        menu = QMenu(self)
-        menu.addAction("Скопировать путь", lambda: QApplication.clipboard().setText(item.path))
-        menu.addAction("Сведения", lambda: self.details(self.table.indexAt(position)))
-        if item.kind != "registry":
-            menu.addAction("Показать в Проводнике", lambda: reveal(item.path))
+        menu = ui.make_menu(self)
+        item = node.finding
+        if item is not None:
+            menu.addAction("Скопировать путь", lambda: QApplication.clipboard().setText(item.path))
+            menu.addAction("Сведения", lambda: self.details(index))
+            if item.kind != "registry":
+                menu.addAction("Показать в Проводнике", lambda: reveal(item.path))
+        else:
+            if not self.readonly and self.groups.can_check(node):
+                menu.addAction("Отметить", lambda: self.groups.setData(index, Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole))
+                menu.addAction("Снять отметку", lambda: self.groups.setData(index, Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole))
+            if isinstance(node.key, tuple) and node.key[1]:
+                folder = node.key[1]
+                menu.addSeparator()
+                menu.addAction("Скопировать путь", lambda: QApplication.clipboard().setText(folder))
+                menu.addAction("Показать в Проводнике", lambda: reveal(folder, select=False))
         menu.exec(self.table.viewport().mapToGlobal(position))
 
 
-def reveal(path):
+def reveal(path, select=True):
     path = Path(path)
     if os.name == "nt":
         # Full path: a bare name is searched in the exe folder first (e.g. Downloads).
         # Quoted: Explorer splits unquoted arguments at commas, which file names may contain.
-        subprocess.Popen(f'"{windows_directory() / "explorer.exe"}" /select,"{path}"')
+        explorer = windows_directory() / "explorer.exe"
+        subprocess.Popen(f'"{explorer}" /select,"{path}"' if select else f'"{explorer}" "{path}"')
     else:
         from PySide6.QtCore import QUrl
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent if select else path)))

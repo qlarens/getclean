@@ -10,10 +10,31 @@ import uuid
 
 def size_text(size: int | float) -> str:
     for unit in ("Б", "КБ", "МБ", "ГБ", "ТБ"):
-        if abs(size) < 1024 or unit == "ТБ":
-            return f"{size:.1f} {unit}" if unit != "Б" else f"{int(size)} Б"
+        # Like Explorer: 1000 МБ and more is shown in ГБ, so a value never has four digits.
+        if abs(size) < 1000 or unit == "ТБ":
+            if unit == "Б":
+                return f"{int(size)} Б"
+            text = f"{size:.0f}" if abs(size) >= 100 else f"{size:.1f}".replace(".", ",").removesuffix(",0")
+            return f"{text} {unit}"
         size /= 1024
     return "0 Б"
+
+
+def number_text(value: int) -> str:
+    """1234567 → '1 234 567' (with no-break spaces)."""
+    return f"{value:,}".replace(",", "\u00a0")
+
+
+def plural(count: int, forms: tuple[str, str, str]) -> str:
+    """Russian plural: (1 файл, 2 файла, 5 файлов)."""
+    tail = count % 100
+    if 11 <= tail <= 14:
+        return forms[2]
+    return forms[0] if tail % 10 == 1 else forms[1] if 2 <= tail % 10 <= 4 else forms[2]
+
+
+def count_text(count: int, forms: tuple[str, str, str]) -> str:
+    return f"{number_text(count)} {plural(count, forms)}"
 
 
 @dataclass(frozen=True)

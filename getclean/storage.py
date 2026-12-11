@@ -8,7 +8,7 @@ import uuid
 
 from .catalog import DEFAULT_CATEGORIES
 from .rules import DATABASES, DEFAULT_DATABASES
-from .appearance import DEFAULT_ACCENT, normalize_accent
+from .appearance import DEFAULT_ACCENT, LEGACY_ACCENT, normalize_accent, normalize_theme
 from .safety import has_link_ancestor, within
 
 
@@ -43,12 +43,16 @@ class Storage:
 
     def read_settings(self) -> dict:
         defaults = {"age_hours": 24, "exclusions": [], "categories": DEFAULT_CATEGORIES, "large_mb": 500, "accent_color": DEFAULT_ACCENT,
-                    "databases": list(DEFAULT_DATABASES)}
+                    "theme": "system", "translucency": True, "databases": list(DEFAULT_DATABASES)}
         try:
             raw = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
                 return defaults
             defaults["accent_color"] = normalize_accent(raw.get("accent_color"))
+            if "theme" not in raw and defaults["accent_color"] == LEGACY_ACCENT:
+                defaults["accent_color"] = DEFAULT_ACCENT  # Saved by 1.3.0 as its default, not chosen.
+            defaults["theme"] = normalize_theme(raw.get("theme"))
+            defaults["translucency"] = raw.get("translucency", True) is not False
             defaults["age_hours"] = max(1, min(720, int(raw.get("age_hours", 24))))
             defaults["large_mb"] = max(10, min(100000, int(raw.get("large_mb", 500))))
             exclusions = raw.get("exclusions", [])

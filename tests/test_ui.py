@@ -13,11 +13,11 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QListWidget, QPushButton
 
 from getclean.app import MainWindow
-from getclean.appearance import DEFAULT_ACCENT
-from getclean.theme import stylesheet
+from getclean.appearance import DEFAULT_ACCENT, LEGACY_ACCENT, accent_color
+from getclean.fluent.theme import palette, stylesheet
 from getclean.catalog import Catalog
 from getclean.engine import Engine
-from getclean.models import CleanResult, Finding, ScanResult
+from getclean.models import CleanResult, Finding, ScanResult, size_text
 from getclean.storage import Storage
 
 APP = QApplication.instance() or QApplication([])
@@ -71,7 +71,8 @@ class UITest(unittest.TestCase):
             self.assertEqual(self.window.stack.currentIndex(), index)
             self.assertTrue(nav.isChecked())
         self.window.resize(self.window.minimumSize())
-        self.assertEqual((self.window.minimumWidth(), self.window.minimumHeight()), (540, 720))
+        self.assertEqual((self.window.minimumWidth(), self.window.minimumHeight()), (720, 560))
+        self.assertTrue(self.window.navigation.compact)
         for page in (1, 2):
             self.window.select_page(page)
             APP.processEvents()
@@ -92,7 +93,7 @@ class UITest(unittest.TestCase):
         self.assertEqual(len(self.window.clean_table.model.items), 2)
         self.assertTrue(self.window.clean_button.isEnabled())
         self.window.clean_table.search.setText("old-cache-a")
-        self.assertEqual(self.window.clean_table.proxy.rowCount(), 1)
+        self.assertEqual(len(self.window.clean_table.visible_items()), 1)
         self.window.clean_table.select_visible(False)
         self.assertEqual(sum(f.selected for f in self.window.results["clean"].findings), 1)
         # Rejecting the confirmation must not perform a deletion.
@@ -200,20 +201,24 @@ class UITest(unittest.TestCase):
             self.assertEqual(clean.call_args.args[0], [selected])
             self.assertEqual(clean.call_args.kwargs["confirmed_registry_ids"], frozenset([selected.id]))
 
+    def style(self, accent):
+        return stylesheet(palette(self.window.palette_value.dark, accent_color(accent)))
+
     def test_accent_preview_cancel_save_and_reset(self):
         self.window.accent_button.click()
         dialog = self.window.accent_dialog
-        dialog.swatches[6][1].click()
-        self.assertEqual(self.window.disk_ring.accent, "#54dfb1")
+        color, swatch = dialog.swatches[28]
+        swatch.click()
+        self.assertEqual(self.window.palette_value.accent, color)
         dialog.cancel_button.click()
-        self.assertEqual(self.window.styleSheet(), stylesheet(DEFAULT_ACCENT))
+        self.assertEqual(self.window.styleSheet(), self.style(DEFAULT_ACCENT))
         self.assertEqual(self.window.storage.read_settings()["accent_color"], DEFAULT_ACCENT)
         self.window.open_accent_dialog()
         self.window.accent_dialog.set_color("#123456")
         self.window.accent_dialog.save_button.click()
         self.assertEqual(self.window.storage.read_settings()["accent_color"], "#123456")
         reloaded = MainWindow(self.window.storage)
-        self.assertEqual(reloaded.styleSheet(), stylesheet("#123456"))
+        self.assertEqual(reloaded.styleSheet(), stylesheet(palette(reloaded.palette_value.dark, "#123456")))
         reloaded.close()
         reloaded.deleteLater()
         self.window.open_accent_dialog()
@@ -227,12 +232,64 @@ class UITest(unittest.TestCase):
         dialog.hex_input.selectAll()
         QTest.keyClicks(dialog.hex_input, "#ff")
         self.assertFalse(dialog.save_button.isEnabled())
-        dialog.set_color("#ef8a74")
+        dialog.set_color("#ef6950")
         with patch.object(self.window.storage, "save_settings", side_effect=PermissionError("locked")):
             dialog.save_button.click()
         self.assertEqual(self.window.settings["accent_color"], DEFAULT_ACCENT)
-        self.assertEqual(self.window.styleSheet(), stylesheet(DEFAULT_ACCENT))
+        self.assertEqual(self.window.styleSheet(), self.style(DEFAULT_ACCENT))
         self.assertTrue(self.messages)
+
+    def test_theme_and_translucency_are_saved_without_pending_edits(self):
+        self.window.overview_checks["browsers"].click()
+        dark = self.window.palette_value.dark
+        self.window.theme_combo.setCurrentIndex(self.window.theme_combo.findData("light" if dark else "dark"))
+        self.assertEqual(self.window.palette_value.dark, not dark)
+        self.assertEqual(self.window.styleSheet(), stylesheet(self.window.palette_value))
+        self.window.translucency_switch.click()
+        stored = self.window.storage.read_settings()
+        self.assertEqual(stored["theme"], "light" if dark else "dark")
+        self.assertFalse(stored["translucency"])
+        self.assertFalse(self.window.backdrop.translucent)
+        self.assertIn("browsers", stored["categories"])
+
+    def test_legacy_default_accent_becomes_the_windows_accent(self):
+        storage = self.window.storage
+        storage.write_json(storage.root / "settings.json", {"accent_color": LEGACY_ACCENT, "age_hours": 48})
+        self.assertEqual(storage.read_settings()["accent_color"], DEFAULT_ACCENT)
+        storage.write_json(storage.root / "settings.json", {"accent_color": LEGACY_ACCENT, "theme": "dark"})
+        self.assertEqual(storage.read_settings()["accent_color"], LEGACY_ACCENT)
+
+    def test_group_checkbox_skips_items_that_need_review(self):
+        regular = Finding("orphans", "Cache", "C:\\Data\\Cache", 10, kind="directory", selected=False)
+        folder = Finding("orphans", "OldEditor", "C:\\Users\\me\\AppData\\Roaming\\OldEditor", 10, kind="tree", selected=False)
+        self.window.scan_done("leftovers", ScanResult(findings=[regular, folder]))
+        groups = self.window.left_table.groups
+        group = groups.index(0, 0)
+        self.assertEqual(groups.data(group, Qt.ItemDataRole.CheckStateRole), Qt.CheckState.Unchecked)
+        groups.setData(group, Qt.CheckState.Checked, Qt.ItemDataRole.CheckStateRole)
+        self.assertTrue(regular.selected)
+        self.assertFalse(folder.selected)
+        self.assertEqual(groups.data(group, Qt.ItemDataRole.CheckStateRole), Qt.CheckState.PartiallyChecked)
+        self.assertTrue(self.window.left_clean.isEnabled())
+        groups.setData(group, Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
+        self.assertFalse(regular.selected or folder.selected)
+        self.assertFalse(self.window.left_clean.isEnabled())
+
+    def test_results_are_grouped_by_category_and_program(self):
+        self.window.start_scan()
+        self.wait_worker()
+        groups = self.window.clean_table.groups
+        self.assertEqual(groups.rowCount(), 1)
+        category = groups.index(0, 0)
+        self.assertEqual(groups.data(category), "Временные файлы")
+        self.assertEqual(groups.rowCount(category), 1)
+        self.assertEqual(groups.rowCount(groups.index(0, 0, category)), 2)
+        self.assertTrue(self.window.clean_table.table.isExpanded(category))
+        self.assertIn("2", self.window.scan_summary.text())
+
+    def test_sizes_read_like_explorer(self):
+        self.assertEqual([size_text(v) for v in (512, 56 * 1024 ** 2, 1023.6 * 1024 ** 2, 3.8 * 1024 ** 3)],
+                         ["512 Б", "56 МБ", "1 ГБ", "3,8 ГБ"])
 
     def test_corrupt_accent_setting_uses_original_color(self):
         self.window.storage.save_settings({"accent_color": "red; color: transparent"})

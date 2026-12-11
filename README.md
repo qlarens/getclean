@@ -6,28 +6,48 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](pyproject.toml)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11_x64-0078D4?style=for-the-badge)](https://github.com/qlarens/scleaner/releases)
 
-A Windows cleanup utility (formerly SCleaner). It works locally, with no telemetry. The interface is in Russian.
+A Windows 10/11 cleaner with a WinUI 3 (Fluent) design. Local only, no telemetry. Formerly SCleaner; the interface is in Russian.
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-light.webp" alt="Home"></picture></p>
+
+<table>
+  <tr>
+    <td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/cleanup-dark.webp"><img src="docs/screenshots/cleanup-light.webp" alt="Cleanup"></picture></td>
+    <td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/leftovers-dark.webp"><img src="docs/screenshots/leftovers-light.webp" alt="Leftovers"></picture></td>
+    <td width="33%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.webp"><img src="docs/screenshots/settings-light.webp" alt="Settings"></picture></td>
+  </tr>
+  <tr>
+    <td align="center">Cleanup</td>
+    <td align="center">Program leftovers</td>
+    <td align="center">Settings</td>
+  </tr>
+</table>
+
+## Features
+
+- **Cleanup**: caches of 20+ browsers and dozens of apps (Electron/CEF apps are detected automatically), Temp, Prefetch, crash dumps, shader and Windows Update caches.
+- **Program leftovers**: folders of uninstalled programs, empty folders and registry traces, checked against installed software, shortcuts, Store packages, Steam/Epic games and running processes.
+- **Disk analysis**: the largest files in any folder.
+- **History**: every cleanup, with registry backups you can restore.
+- **Safe**: passwords, cookies, bookmarks and sessions are never touched; leftovers are never preselected; the registry is backed up before changes. Files are deleted permanently.
+- **Fluent design**: light and dark themes, the Windows accent color, acrylic translucency on Windows 11 22H2+.
 
 ## Usage
 
-Download `GetClean.exe` from [Releases](https://github.com/qlarens/scleaner/releases) and run it: no installation is needed, but you will be asked to confirm UAC.
-
-GetClean clears the caches of 20+ browsers and dozens of applications (including automatically detected Electron/CEF apps), Temp, temporary folders of Store apps, Prefetch, dumps, error reports, and shader and Windows Update caches. It finds large files, folders of uninstalled programs, empty folders and leftover registry entries. Program folders are offered only after being checked against the list of installed software, shortcuts, Store packages, Steam/Epic games and running processes, and are deleted only after explicit confirmation. Files are deleted permanently; registry entries are backed up first. App data lives in `%LOCALAPPDATA%\GetClean` (data from an earlier `%LOCALAPPDATA%\SCleaner` folder is moved there on first launch).
+Download `GetClean.exe` from [Releases](https://github.com/qlarens/scleaner/releases) and run it. No installation; UAC asks for administrator rights. Data is kept in `%LOCALAPPDATA%\GetClean`.
 
 ## Rule databases
 
-In addition to its built-in catalog, GetClean reads cleaning rules in the [winapp2.ini](https://github.com/MoscaDotTo/Winapp2) format (the "Rule databases" category):
+Besides its own catalog, GetClean reads [winapp2.ini](https://github.com/MoscaDotTo/Winapp2)-format rules:
 
 | File | Source | Enabled by default |
 |---|---|---|
-| `winapp2.ini` | Bundled: the community Winapp2 database, about 3,700 applications | yes |
-| `winsys.ini` | Imported by you: system rules under the file name CCleaner uses | yes, once imported |
-| `winsys2.ini` | Imported by you: your own additional system rules | yes, once imported |
-| `winapp3.ini` | Imported by you: Winapp2's aggressive rules, which its authors mark as dangerous | no |
+| `winapp2.ini` | Bundled: community Winapp2, ~3,700 apps | yes |
+| `winsys.ini` | Your import: system rules (CCleaner file name) | yes, once imported |
+| `winsys2.ini` | Your import: extra system rules | yes, once imported |
+| `winapp3.ini` | Your import: Winapp2's aggressive rules | no |
 
-Import a file in **Settings → Rule databases**; it is stored in `%LOCALAPPDATA%\GetClean\databases` and replaces the bundled copy of the same name. Findings from databases are never preselected, and they pass the same checks as the built-in catalog. Passwords, cookies, bookmarks and browser sessions are never offered, whatever a rule says. Imported files may only reach folders inside your user profile; rules for ProgramData, Program Files and Windows are taken only from the bundled file, which is verified by its hash. Registry rules (`RegKey`) are not applied yet.
-
-To update the bundled database, take `Non-CCleaner/Winapp2.ini` from the Winapp2 repository and run `python tools/update_winapp2.py path\to\Winapp2.ini`.
+Import files in **Settings → Rule databases**. Their findings are never preselected and pass the same safety checks; imported rules reach only your user profile. Registry rules (`RegKey`) are not applied yet.
 
 ## Development
 
@@ -36,9 +56,11 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
 .\.venv\Scripts\python.exe run.py                          # run
 .\.venv\Scripts\python.exe -m unittest discover -s tests   # tests
+.\.venv\Scripts\python.exe tools\render_screenshots.py     # README screenshots
+.\.venv\Scripts\python.exe tools\update_winapp2.py Winapp2.ini  # update the bundled database
 .\build.ps1                                                # build\GetClean.exe
 ```
 
 ## License
 
-[CC BY-NC-ND 4.0](LICENSE). Dependencies and the bundled Winapp2 database (CC BY-SA 4.0) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). [Report a bug](https://github.com/qlarens/scleaner/issues).
+[CC BY-NC-ND 4.0](LICENSE). Dependencies, Fluent UI System Icons (MIT) and the bundled Winapp2 database (CC BY-SA 4.0) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). [Report a bug](https://github.com/qlarens/scleaner/issues).

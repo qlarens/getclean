@@ -1,62 +1,90 @@
-"""Accent settings and a small, previewable color dialog."""
+"""Theme and accent settings, and the accent color dialog."""
 from __future__ import annotations
 
 import re
 
-DEFAULT_ACCENT = "#9584ff"
+DEFAULT_ACCENT = "system"     # The Windows accent color.
+LEGACY_ACCENT = "#9584ff"     # GetClean 1.3.0's default; it was stored with any saved settings.
+THEMES = {"system": "Как в системе", "light": "Светлая", "dark": "Тёмная"}
+
+# The accent colors offered by Windows Settings → Personalization → Colors.
+WINDOWS_ACCENTS = [
+    "#ffb900", "#ff8c00", "#f7630c", "#ca5010", "#da3b01", "#ef6950", "#d13438", "#ff4343",
+    "#e74856", "#e81123", "#ea005e", "#c30052", "#e3008c", "#bf0077", "#c239b3", "#9a0089",
+    "#0078d4", "#0063b1", "#8e8cd8", "#6b69d6", "#8764b8", "#744da9", "#b146c2", "#881798",
+    "#0099bc", "#2d7d9a", "#00b7c3", "#038387", "#00b294", "#018574", "#00cc6a", "#10893e",
+    "#7a7574", "#5d5a58", "#68768a", "#515c6b", "#567c73", "#486860", "#498205", "#107c10",
+    "#767676", "#4c4a48", "#69797e", "#4a5459", "#647c64", "#525e54", "#847545", "#7e735f",
+]
 
 
 def normalize_accent(value) -> str:
+    if value == "system":
+        return "system"
     return value.lower() if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else DEFAULT_ACCENT
 
 
-def accent_foreground(value: str) -> str:
-    channels = [int(value[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    linear = [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in channels]
-    luminance = sum(c * weight for c, weight in zip(linear, (.2126, .7152, .0722)))
-    return "#141126" if luminance > .20 else "#ffffff"
+def normalize_theme(value) -> str:
+    return value if value in THEMES else "system"
+
+
+def accent_color(setting: str) -> str:
+    """The color an accent setting stands for."""
+    setting = normalize_accent(setting)
+    if setting == "system":
+        from .fluent.theme import system_accent
+        return system_accent()
+    return setting
 
 
 def make_accent_dialog(current, parent=None):
-    # Keep settings validation usable by the cleanup engine without loading Qt.
-    from PySide6.QtCore import Qt, Signal
+    # Settings validation must stay usable by the cleanup engine without loading Qt.
+    from PySide6.QtCore import QRectF, QRegularExpression, Qt, Signal
     from PySide6.QtGui import QColor, QPainter, QPen, QRegularExpressionValidator
-    from PySide6.QtCore import QRegularExpression
-    from PySide6.QtWidgets import QColorDialog, QDialog, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
-    from .theme import stylesheet
-    from .widgets import button, label
+    from PySide6.QtWidgets import QAbstractButton, QColorDialog, QGridLayout, QHBoxLayout, QLineEdit
+    from .fluent.controls import ContentDialog, P, SettingsCard, button, label
+    from .fluent.theme import font, rgba
 
-    class Preview(QWidget):
-        def __init__(self, parent=None):
-            super().__init__(parent)
-            self.setMinimumHeight(155)
+    class Swatch(QAbstractButton):
+        def __init__(self, color):
+            super().__init__()
+            self.color = color
+            self.selected = False
+            self.setFixedSize(40, 40)
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.setToolTip(color.upper())
+            self.setAccessibleName("Цвет " + color.upper())
+            self.setAttribute(Qt.WidgetAttribute.WA_Hover)
 
         def paintEvent(self, event):
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            rect = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+            if self.selected or self.hasFocus():
+                painter.setPen(QPen(rgba(P().text), 2))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 6, 6)
+            elif self.underMouse():
+                rect.adjust(-1, -1, 1, 1)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#1b1f2b"))
-            painter.drawRoundedRect(self.rect(), 14, 14)
-            painter.setPen(QPen(QColor("#303646"), 1.5))
-            for x in range(12, self.width(), 8):
-                for y in range(12, self.height(), 8):
-                    painter.drawPoint(x, y)
-            painter.setPen(QPen(QColor("#ffffff"), 4))
-            painter.setBrush(QColor(dialog.color))
-            painter.drawEllipse(self.rect().center(), 27, 27)
+            painter.setBrush(QColor(self.color))
+            painter.drawRoundedRect(rect, 4, 4)
 
-    class AccentDialog(QDialog):
+    class AccentDialog(ContentDialog):
         color_changed = Signal(str)
 
         def set_color(self, color):
             self.color = normalize_accent(color)
-            self.setStyleSheet(stylesheet(self.color))
-            self.hex_input.setText(self.color.upper())
+            resolved = accent_color(self.color)
+            self.hex_input.setText(resolved.upper())
             self.save_button.setEnabled(True)
-            self.preview.update()
             for swatch_color, swatch in self.swatches:
-                border = "#ffffff" if self.color == swatch_color else "#343b4e"
-                swatch.setStyleSheet(f"QPushButton {{ background: {swatch_color}; border: 3px solid {border}; border-radius: 17px; padding: 0; }} QPushButton:focus {{ border-color: #ffffff; }}")
+                swatch.selected = self.color != "system" and swatch_color == self.color
+                swatch.update()
+            system = self.color == "system"
+            self.reset_button.setEnabled(not system)
+            self.reset_button.setText("Используется" if system else "Использовать")
+            self.system_card.set_description(f"Цвет из параметров Windows · {accent_color('system').upper()}")
             self.color_changed.emit(self.color)
 
         def edit_hex(self, text):
@@ -66,49 +94,43 @@ def make_accent_dialog(current, parent=None):
                 self.set_color(text)
 
         def choose_custom(self):
-            chosen = QColorDialog.getColor(QColor(self.color), self, "Свой цвет акцента", QColorDialog.ColorDialogOption.DontUseNativeDialog)
+            chosen = QColorDialog.getColor(QColor(accent_color(self.color)), self, "Свой цвет акцента",
+                                           QColorDialog.ColorDialogOption.DontUseNativeDialog)
             if chosen.isValid():
                 self.set_color(chosen.name())
 
-    dialog = AccentDialog(parent)
-    dialog.setWindowTitle("Цвет акцента")
+    dialog = AccentDialog(parent, "Цвет акцента", 400)
     dialog.setWindowModality(Qt.WindowModality.WindowModal)
-    dialog.setFixedWidth(440)
-    layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(20, 20, 20, 20)
-    layout.setSpacing(12)
-    layout.addWidget(label("Ваш цвет GetClean", "section"))
-    layout.addWidget(label("Посмотрите, как меняется интерфейс, и сохраните понравившийся оттенок.", "muted", True))
-    dialog.preview = Preview()
-    layout.addWidget(dialog.preview)
-    row = QHBoxLayout()
+    dialog.body.addWidget(label("Изменения видны сразу. Сохраните понравившийся цвет.", "body", "secondary", True))
+    dialog.reset_button = button("Использовать", callback=lambda: dialog.set_color(DEFAULT_ACCENT))
+    dialog.system_card = SettingsCard("desktop", "Цвет Windows", " ", dialog.reset_button)
+    dialog.body.addWidget(dialog.system_card)
+    dialog.body.addSpacing(4)
+    dialog.body.addWidget(label("Цвета Windows", "body_strong"))
+    grid = QGridLayout()
+    grid.setSpacing(2)
     dialog.swatches = []
-    for name, color in [("Фиолетовый", DEFAULT_ACCENT), ("Кремовый", "#f3edda"), ("Розовый", "#efb3ce"), ("Сиреневый", "#e6ace2"), ("Коралловый", "#ef8a74"), ("Жёлтый", "#e2d17d"), ("Мятный", "#54dfb1"), ("Голубой", "#8ab8f5")]:
-        swatch = button("", lambda checked=False, c=color: dialog.set_color(c))
-        swatch.setFixedSize(34, 34)
-        swatch.setAccessibleName(name)
-        swatch.setToolTip(name + " · " + color.upper())
-        row.addWidget(swatch)
+    for index, color in enumerate(WINDOWS_ACCENTS):
+        swatch = Swatch(color)
+        swatch.clicked.connect(lambda checked=False, c=color: dialog.set_color(c))
+        grid.addWidget(swatch, index // 8, index % 8)
         dialog.swatches.append((color, swatch))
-    layout.addLayout(row)
+    dialog.body.addLayout(grid)
+    dialog.body.addSpacing(4)
     row = QHBoxLayout()
-    row.addWidget(label("HEX", "muted"))
+    row.setSpacing(8)
+    row.addWidget(label("HEX", "body", "secondary"))
     dialog.hex_input = QLineEdit()
+    dialog.hex_input.setFont(font("body"))
     dialog.hex_input.setAccessibleName("Цвет в формате HEX")
     dialog.hex_input.setMaxLength(7)
     dialog.hex_input.setValidator(QRegularExpressionValidator(QRegularExpression("#[0-9a-fA-F]{0,6}")))
     dialog.hex_input.textEdited.connect(dialog.edit_hex)
     row.addWidget(dialog.hex_input, 1)
-    row.addWidget(button("Свой цвет…", dialog.choose_custom))
-    layout.addLayout(row)
-    dialog.reset_button = button("Сбросить к исходному фиолетовому", lambda: dialog.set_color(DEFAULT_ACCENT))
-    layout.addWidget(dialog.reset_button)
-    row = QHBoxLayout()
-    row.addStretch()
-    dialog.cancel_button = button("Отмена", dialog.reject)
-    dialog.save_button = button("Сохранить цвет", dialog.accept, True)
-    row.addWidget(dialog.cancel_button)
-    row.addWidget(dialog.save_button)
-    layout.addLayout(row)
+    row.addWidget(button("Свой цвет…", callback=dialog.choose_custom))
+    dialog.body.addLayout(row)
+    dialog.save_button = dialog.add_button("Сохранить", dialog.accept, "accent")
+    dialog.save_button.setDefault(True)
+    dialog.cancel_button = dialog.add_button("Отмена", dialog.reject)
     dialog.set_color(current)
     return dialog
