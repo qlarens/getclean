@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import fnmatch
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import uuid
@@ -23,6 +25,29 @@ class Target:
     pattern: str = "*"
     selected: bool = True
     details: str = "Кэш или временный файл · без восстановления"
+    # Rules from winapp2.ini-style databases: several patterns, optional recursion, exclusions.
+    patterns: tuple[str, ...] = ()
+    recursive: bool = True
+    excludes: tuple[tuple[str, Path, tuple[str, ...]], ...] = ()
+    source: str = ""
+
+    def matches(self, path: str) -> bool:
+        """Whether a file found below `root` belongs to this target."""
+        name, folder = os.path.basename(path), os.path.normcase(os.path.dirname(path))
+        if not any(fnmatch.fnmatch(name, pattern) for pattern in self.patterns or (self.pattern,)):
+            return False
+        if not self.recursive and folder != os.path.normcase(str(self.root)):
+            return False
+        for kind, base, patterns in self.excludes:
+            base = os.path.normcase(str(base))
+            inside = folder == base if kind == "FILE" else folder == base or folder.startswith(base.rstrip("\\/") + os.sep)
+            if inside and any(fnmatch.fnmatch(name, pattern) for pattern in patterns):
+                return False
+        if self.source:
+            from .rules import protected_file
+            if protected_file(name):
+                return False
+        return True
 
 
 @dataclass

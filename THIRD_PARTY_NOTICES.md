@@ -10,6 +10,7 @@ GetClean uses Python, Qt for Python (PySide6 Essentials and Shiboken6), Qt libra
 - cffi 2.1.1: MIT No Attribution (with component notices). Source: https://github.com/python-cffi/cffi . Wheel license text is included in `licenses/cffi`.
 - pycparser 3.0: BSD 3-Clause. Source: https://github.com/eliben/pycparser . Wheel license text is included in `licenses/pycparser`.
 - PyInstaller 6.22.2: GPL with the PyInstaller bootloader distribution exception. Source: https://github.com/pyinstaller/pyinstaller/tree/v6.22.2
+- Winapp2.ini (version 261121, base "Non-CCleaner" flavor), © the Winapp2 project contributors: Creative Commons Attribution-ShareAlike 4.0 International. Source: https://github.com/MoscaDotTo/Winapp2 . Shipped unmodified as `getclean/databases/winapp2.ini`; the license text is included in `licenses/Winapp2-CC-BY-SA-4.0.txt`. The CC BY-SA 4.0 license applies to that file only, not to GetClean.
 
 GetClean.exe is a PyInstaller one-file build: Qt/PySide shared libraries are stored inside it and unpacked as separate files at run time. To use modified or replacement builds of these libraries, install them into the build environment and rebuild with `build.ps1` from the published application source. GetClean imposes no restriction on modifying or reverse engineering these components for debugging such modifications.
 

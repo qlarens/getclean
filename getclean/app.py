@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QDialog
 from . import __author__, __version__
 from .appearance import DEFAULT_ACCENT, accent_foreground, make_accent_dialog
 from .catalog import CATEGORIES, DEFAULT_CATEGORIES, LEFTOVER_CATEGORIES
+from .rules import DATABASES
 from .engine import Engine
 from .elevation import ensure_admin
 from .models import ScanResult, size_text
@@ -424,6 +425,26 @@ class MainWindow(QMainWindow):
         column.addWidget(self.exclusions)
         column.addLayout(self.action_row(button("Добавить папку", self.add_exclusion, glyph="folder"),
                                          button("Удалить из списка", self.remove_exclusion), QWidget(), stretch_index=2))
+        column = self.settings_card(layout, "Базы правил", "Правила в формате winapp2.ini для категории «Базы правил». "
+                                    "Найденное по ним не отмечается само. Импортированные файлы действуют только внутри вашего профиля.")
+        self.database_checks, self.database_status = {}, {}
+        for key, info in DATABASES.items():
+            checkbox = QCheckBox(info.filename)
+            checkbox.setToolTip(info.description)
+            checkbox.setChecked(key in self.settings["databases"])
+            self.database_checks[key] = checkbox
+            self.database_status[key] = label("", "small", True)
+            self.database_status[key].setMinimumWidth(1)
+            texts = QVBoxLayout()
+            texts.setSpacing(1)
+            texts.addWidget(checkbox)
+            texts.addWidget(self.database_status[key])
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            row.addLayout(texts, 1)
+            row.addWidget(button("Импорт…", lambda checked=False, k=key: self.import_database(k)))
+            row.addWidget(button("Сбросить", lambda checked=False, k=key: self.remove_database(k)))
+            column.addLayout(row)
         self.settings_notice = label("", "muted")
         layout.addLayout(self.action_row(button("Сохранить настройки", self.save_settings, True, "check"), self.settings_notice))
         column = self.settings_card(layout, "Инструменты Windows", "Корзина, компоненты Windows и программы — штатными средствами.")
@@ -468,6 +489,8 @@ class MainWindow(QMainWindow):
             self.disk_ring.refresh()
         if index == 4:
             self.refresh_history()
+        if index == SETTINGS_PAGE:
+            self.refresh_databases()
 
     def launch(self, task, on_done, title):
         if self.busy:
@@ -756,6 +779,51 @@ class MainWindow(QMainWindow):
             return
         self.launch(lambda cancel, progress: self.engine.registry.restore(path), lambda _: self.message("Запись восстановлена", "Значения реестра восстановлены из резервной копии."), "Восстановление реестра")
 
+    def refresh_databases(self):
+        for key, info in DATABASES.items():
+            found = self.engine.rules.file(key)
+            if found is None:
+                text = "Не добавлена · " + info.description
+            else:
+                database = self.engine.rules.load([key])[0]
+                origin = "Встроенная" if found[1] else "Ваш файл"
+                if database.error:
+                    text = f"{origin} · не читается: {database.error}"
+                else:
+                    count = f"{len(database.entries):,}".replace(",", " ")
+                    text = f"{origin}{' · версия ' + database.version if database.version else ''} · правил: {count}"
+                    if not database.trusted:
+                        text += " · только папки профиля"
+            self.database_status[key].setText(text)
+
+    def import_database(self, key):
+        info = DATABASES[key]
+        path, _ = QFileDialog.getOpenFileName(self, f"Импорт {info.filename}", str(Path.home()), "Базы правил (*.ini);;Все файлы (*)")
+        if not path:
+            return
+        if info.dangerous and not self.confirm(f"Добавить {info.filename}?", "Авторы Winapp3 предупреждают: эти правила агрессивны и могут "
+                                                "повредить программы или Windows. GetClean не отмечает их находки сам; проверяйте каждую.", "Добавить"):
+            return
+        try:
+            database = self.engine.rules.install(key, Path(path), self.storage.write_bytes)
+            stored = self.storage.read_settings()
+            enabled = [k for k in DATABASES if k in stored["databases"] or k == key]
+            self.storage.save_settings({**stored, "databases": enabled})
+            self.settings["databases"] = enabled
+            self.database_checks[key].setChecked(True)
+        except (OSError, ValueError) as error:
+            self.message("Не удалось импортировать базу", str(error), True)
+            return
+        self.refresh_databases()
+        self.message("База добавлена", f"{info.filename}: правил {len(database.entries)}. Они будут учтены при следующем сканировании категории «Базы правил».")
+
+    def remove_database(self, key):
+        try:
+            self.engine.rules.remove(key)
+        except OSError as error:
+            self.message("Не удалось удалить файл", str(error), True)
+        self.refresh_databases()
+
     def add_exclusion(self):
         path = QFileDialog.getExistingDirectory(self, "Исключить папку")
         if path and path not in [self.exclusions.item(i).text() for i in range(self.exclusions.count())]:
@@ -814,6 +882,7 @@ class MainWindow(QMainWindow):
         self.settings["age_hours"] = self.age.value()
         self.settings["exclusions"] = [self.exclusions.item(i).text() for i in range(self.exclusions.count())]
         self.settings["large_mb"] = self.large_size.value()
+        self.settings["databases"] = [key for key, checkbox in self.database_checks.items() if checkbox.isChecked()]
         try:
             self.storage.save_settings(self.settings)
             self.settings_notice.setText("Сохранено. Применится к следующей операции.")

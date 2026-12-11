@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime, timezone
-import fnmatch
 import json
 import os
 from pathlib import Path
@@ -14,6 +13,7 @@ from . import leftovers
 from .catalog import Catalog, protected_name
 from .models import CleanResult, Finding, ScanResult
 from .registry import RegistryCleaner
+from .rules import DEFAULT_DATABASES, RuleLibrary
 from .safety import absolute, allowed, delete_file, excluded, fingerprint, has_link_ancestor, is_reparse, running_processes
 from .storage import Storage
 
@@ -26,9 +26,18 @@ class Engine:
         self.storage = storage or Storage()
         self.process_provider = process_provider or running_processes
         self.registry = RegistryCleaner(self.storage)
+        self.rules = RuleLibrary(self.storage.root / "databases")
         self.inventory_provider = inventory_provider or (lambda cancel: leftovers.build_inventory(self.catalog, self.registry, cancel))
 
-    def _walk(self, root: Path, cancel, exclusions, notes):
+    def databases(self, settings, notes=None):
+        """Enabled rule databases; files that cannot be read are reported in `notes`."""
+        loaded = self.rules.load(settings.get("databases", DEFAULT_DATABASES))
+        for database in loaded:
+            if database.error and notes is not None:
+                notes.append(f"{database.info.filename}: база не загружена — {database.error}.")
+        return [database for database in loaded if not database.error]
+
+    def _walk(self, root: Path, cancel, exclusions, notes, recursive=True):
         """Yield (path, cached stat) for regular files below root; links are never entered.
 
         The stat comes from the directory listing (no extra system call on Windows) and
@@ -56,7 +65,8 @@ class Engine:
                         if is_reparse(info) or excluded(entry.path, exclusions):
                             continue
                         if stat.S_ISDIR(info.st_mode):
-                            stack.append(entry.path)
+                            if recursive:
+                                stack.append(entry.path)
                         elif stat.S_ISREG(info.st_mode):
                             yield entry.path, info
             except OSError as error:
@@ -69,7 +79,8 @@ class Engine:
         cutoff = time.time() - max(1, settings.get("age_hours", 24)) * 3600
         exclusions = [*settings.get("exclusions", []), str(self.storage.root)]
         processes = self.process_provider()
-        targets = [t for t in self.catalog.targets() if t.category in categories]
+        databases = self.databases(settings, result.notes) if "databases" in categories else ()
+        targets = [t for t in self.catalog.targets(databases, result.notes) if t.category in categories]
         for index, target in enumerate(targets):
             if cancel.is_set():
                 break
@@ -82,9 +93,9 @@ class Engine:
                     result.notes.append(f"Пропущено: {target.label} — приложение работает или список процессов недоступен.")
                 continue
             progress(index, len(targets), target.label)
-            for path, info in self._walk(target.root, cancel, exclusions, result.notes):
+            for path, info in self._walk(target.root, cancel, exclusions, result.notes, target.recursive):
                 # Cheap checks on the cached listing first; only survivors get a real stat.
-                if info.st_mtime > cutoff or (target.pattern != "*" and not fnmatch.fnmatch(os.path.basename(path), target.pattern)):
+                if info.st_mtime > cutoff or not target.matches(path):
                     continue
                 identity = os.path.normcase(path)
                 if identity in seen:
@@ -152,7 +163,10 @@ class Engine:
         record = {"id": session, "date": datetime.now(timezone.utc).isoformat(), "status": "running", "requested": len(chosen)}
         # Require a writable audit trail before the first mutation.
         self.storage.write_json(history_path, record)
-        targets = {(os.path.normcase(str(absolute(t.root))), t.category): t for t in self.catalog.targets()}
+        targets = {}
+        databases = self.databases(settings) if any(f.category == "databases" for f in chosen) else ()
+        for t in self.catalog.targets(databases):
+            targets.setdefault((os.path.normcase(str(absolute(t.root))), t.category), []).append(t)
         empty_roots = {absolute(p) for p in self.catalog.empty_roots()}
         exclusions = [*settings.get("exclusions", []), str(self.storage.root)]
         cutoff = time.time() - max(1, settings.get("age_hours", 24)) * 3600
@@ -192,8 +206,9 @@ class Engine:
                             if path.stat().st_mtime > cutoff:
                                 raise ValueError("Объект используется недавно")
                             if item.kind == "file":
-                                target = targets.get((os.path.normcase(str(root)), item.category))
-                                if target is None or not fnmatch.fnmatch(path.name, target.pattern):
+                                candidates = targets.get((os.path.normcase(str(root)), item.category), [])
+                                target = next((t for t in candidates if t.matches(str(path))), None)
+                                if target is None:
                                     raise ValueError("Путь не входит в список разрешённых кэшей")
                                 if time.monotonic() - process_time > 1:
                                     processes, process_time = self.process_provider(), time.monotonic()

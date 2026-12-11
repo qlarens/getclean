@@ -7,6 +7,7 @@ from datetime import datetime
 import uuid
 
 from .catalog import DEFAULT_CATEGORIES
+from .rules import DATABASES, DEFAULT_DATABASES
 from .appearance import DEFAULT_ACCENT, normalize_accent
 from .safety import has_link_ancestor, within
 
@@ -41,7 +42,8 @@ class Storage:
         self.root = root or data_directory()
 
     def read_settings(self) -> dict:
-        defaults = {"age_hours": 24, "exclusions": [], "categories": DEFAULT_CATEGORIES, "large_mb": 500, "accent_color": DEFAULT_ACCENT}
+        defaults = {"age_hours": 24, "exclusions": [], "categories": DEFAULT_CATEGORIES, "large_mb": 500, "accent_color": DEFAULT_ACCENT,
+                    "databases": list(DEFAULT_DATABASES)}
         try:
             raw = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
@@ -55,18 +57,24 @@ class Storage:
             categories = raw.get("categories", DEFAULT_CATEGORIES)
             if isinstance(categories, list):
                 defaults["categories"] = [x for x in categories if x in DEFAULT_CATEGORIES]
+            databases = raw.get("databases", DEFAULT_DATABASES)
+            if isinstance(databases, list):
+                defaults["databases"] = [x for x in DATABASES if x in databases]
         except (OSError, ValueError, TypeError):
             pass
         return defaults
 
     def write_json(self, path: Path, value):
+        self.write_bytes(path, json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8"))
+
+    def write_bytes(self, path: Path, data: bytes):
         path.parent.mkdir(parents=True, exist_ok=True)
         # The elevated app writes into a folder the unelevated user owns: never through a planted junction.
         if within(path, self.root) and has_link_ancestor(path.parent, stop=self.root):
             raise OSError(f"Папка данных содержит ссылку или точку подключения: {path.parent}")
         temp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
         try:
-            temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+            temp.write_bytes(data)
             temp.replace(path)
         finally:
             temp.unlink(missing_ok=True)

@@ -17,8 +17,9 @@ CATEGORIES = {
     "orphans": ("Папки удалённых программ", "Данные программ, которых больше нет в системе. Требуют проверки.", "box"),
     "registry": ("Следы в реестре", "Записи удаления и ключи приложений в HKLM\\SOFTWARE.", "layers"),
     "empty": ("Пустые папки", "Пустые папки верхнего уровня в AppData. Требуют проверки.", "folder"),
+    "databases": ("Базы правил", "winapp2.ini и другие базы: кэши и журналы тысяч программ. Находки выбираются вручную.", "database"),
 }
-DEFAULT_CATEGORIES = ["browsers", "apps", "temp", "system"]
+DEFAULT_CATEGORIES = ["browsers", "apps", "temp", "system", "databases"]
 LEFTOVER_CATEGORIES = ["orphans", "registry", "empty"]
 
 KNOWN_FOLDERS = {
@@ -136,8 +137,9 @@ def plain_directory(entry: os.DirEntry) -> bool:
 
 
 class Catalog:
-    def __init__(self, env: dict[str, str] | None = None):
+    def __init__(self, env: dict[str, str] | None = None, rule_options: dict | None = None):
         self.env = {key.upper(): value for key, value in (os.environ if env is None else env).items()}
+        self.rule_options = rule_options or {}  # Resolver overrides for tests (registry detection, Windows version).
         if env is None and os.name == "nt":
             roots = self._trusted_roots()
         else:
@@ -197,7 +199,8 @@ class Catalog:
         except OSError:
             return []
 
-    def targets(self) -> list[Target]:
+    def targets(self, databases=(), notes: list[str] | None = None) -> list[Target]:
+        """Built-in targets first, then those of the given rule databases (see rules.py)."""
         targets: list[Target] = []
         seen: set[str] = set()
 
@@ -305,6 +308,11 @@ class Catalog:
         add("system", "Оптимизация доставки (по выбору)", windows,
             "ServiceProfiles/NetworkService/AppData/Local/Microsoft/Windows/DeliveryOptimization/Cache", selected=False,
             details="Кэш раздачи обновлений между компьютерами · требуется выбор. Windows заполнит его заново при необходимости.")
+        if databases:
+            from .rules import Resolver
+            resolver = Resolver(self, **self.rule_options)
+            for database in databases:
+                targets.extend(resolver.targets(database, notes if notes is not None else []))
         return targets
 
     def _discover(self, add):
