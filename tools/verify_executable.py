@@ -16,7 +16,7 @@ if native:
     environment.pop("QT_QPA_PLATFORM", None)
 environment.pop("PYTHONPATH", None)
 environment.pop("PYTHONHOME", None)
-exe = root / "build" / "SCleaner.exe"
+exe = root / "build" / "GetClean.exe"
 subprocess.run([str(exe), "--screenshot", str(screenshot), "--data-dir", str(artifacts / "release-preview-data")],
     cwd=artifacts, env=environment, check=True, timeout=60)  # onefile unpacks to %TEMP% first
 if not screenshot.is_file() or screenshot.stat().st_size < 10000:

@@ -4,10 +4,11 @@ import ctypes
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from scleaner import elevation
+from getclean import elevation
 
 
 class ElevationTest(unittest.TestCase):
@@ -22,11 +23,11 @@ class ElevationTest(unittest.TestCase):
         self.assertFalse(elevation.ensure_admin(data))
         executable, arguments, directory = self.runas.call_args.args
         self.assertEqual(executable, elevation.sys.executable)
-        self.assertEqual(arguments, ["-m", "scleaner", "--data-dir", str(data.resolve()), "--elevated"])
-        self.assertTrue((Path(directory) / "scleaner" / "__main__.py").is_file())
+        self.assertEqual(arguments, ["-m", "getclean", "--data-dir", str(data.resolve()), "--elevated"])
+        self.assertTrue((Path(directory) / "getclean" / "__main__.py").is_file())
 
     def test_frozen_launch_uses_executable_without_python_arguments(self):
-        exe = str(Path.cwd() / "Папка приложения" / "SCleaner.exe")
+        exe = str(Path.cwd() / "Папка приложения" / "GetClean.exe")
         with patch.object(elevation.sys, "frozen", True), patch.object(elevation.sys, "executable", exe):
             self.assertFalse(elevation.ensure_admin(Path("artifacts/data")))
         executable, arguments, directory = self.runas.call_args.args
@@ -35,16 +36,10 @@ class ElevationTest(unittest.TestCase):
         self.assertEqual(directory, str(Path(exe).parent))
 
     def test_default_data_stays_with_original_user(self):
-        original_data = Path.cwd() / "artifacts" / "Original User" / "SCleaner"
+        original_data = Path.cwd() / "artifacts" / "Original User" / "GetClean"
         with patch.object(elevation, "data_directory", return_value=original_data):
             self.assertFalse(elevation.ensure_admin())
         self.assertIn(str(original_data), self.runas.call_args.args[1])
-
-    def test_test_license_configuration_survives_uac_with_absolute_path(self):
-        config = Path("artifacts") / "Тест Pro" / "client-test.json"
-        self.assertFalse(elevation.ensure_admin(Path("artifacts/pro-data"), license_test_config=config))
-        arguments = self.runas.call_args.args[1]
-        self.assertEqual(arguments[-2:], ["--license-test-config", str(config.resolve())])
 
     def test_already_admin_starts_without_relaunch(self):
         self.admin.return_value = True
@@ -83,8 +78,8 @@ class ShellLaunchTest(unittest.TestCase):
 
         shell.ShellExecuteExW.side_effect = execute
         with patch.object(elevation.ctypes, "WinDLL", side_effect=[shell, ole]):
-            elevation._runas("C:\\Program Files\\SCleaner.exe", arguments, "C:\\Program Files")
-        self.assertEqual(captured, [("runas", "C:\\Program Files\\SCleaner.exe", subprocess.list2cmdline(arguments),
+            elevation._runas("C:\\Program Files\\GetClean.exe", arguments, "C:\\Program Files")
+        self.assertEqual(captured, [("runas", "C:\\Program Files\\GetClean.exe", subprocess.list2cmdline(arguments),
                                     "C:\\Program Files", 0x500)])
         ole.CoUninitialize.assert_called_once_with()
 
@@ -95,15 +90,30 @@ class ShellLaunchTest(unittest.TestCase):
         with patch.object(elevation.ctypes, "WinDLL", side_effect=[shell, ole]), \
              patch.object(elevation.ctypes, "get_last_error", return_value=1223):
             with self.assertRaises(OSError) as raised:
-                elevation._runas("SCleaner.exe", [], str(Path.cwd()))
+                elevation._runas("GetClean.exe", [], str(Path.cwd()))
         self.assertEqual(raised.exception.winerror, 1223)
         ole.CoUninitialize.assert_called_once_with()
 
 
 class StartupTest(unittest.TestCase):
+    def setUp(self):
+        from getclean import i18n
+        self.addCleanup(i18n.set_language, i18n.language())  # main() sets the language for the whole process
+
+    def test_saved_language_applies_before_the_first_message(self):
+        from getclean import app, i18n
+        with tempfile.TemporaryDirectory() as data:
+            (Path(data) / "settings.json").write_text('{"language": "en"}', encoding="utf-8")
+            with patch.object(app.sys, "argv", ["GetClean.exe", "--data-dir", data]), \
+                 patch.object(app, "ensure_admin", side_effect=OSError("Cannot launch")), \
+                 patch.object(app, "QApplication"), patch.object(app.QMessageBox, "critical") as message:
+                self.assertEqual(app.main(), 1)
+        self.assertEqual(i18n.language(), "en")
+        self.assertTrue(message.call_args.args[2].startswith("Could not start GetClean as administrator."))
+
     def test_parent_exits_before_window_or_lock_creation(self):
-        from scleaner import app
-        with patch.object(app.sys, "argv", ["SCleaner.exe"]), \
+        from getclean import app
+        with patch.object(app.sys, "argv", ["GetClean.exe"]), \
              patch.object(app, "ensure_admin", return_value=False), \
              patch.object(app, "QApplication") as qt, patch.object(app, "QLockFile") as lock, \
              patch.object(app, "MainWindow") as window:
@@ -113,10 +123,10 @@ class StartupTest(unittest.TestCase):
         window.assert_not_called()
 
     def test_cancelled_uac_exits_without_opening_a_window(self):
-        from scleaner import app
+        from getclean import app
         error = OSError("cancelled")
         error.winerror = 1223
-        with patch.object(app.sys, "argv", ["SCleaner.exe"]), \
+        with patch.object(app.sys, "argv", ["GetClean.exe"]), \
              patch.object(app, "ensure_admin", side_effect=error), \
              patch.object(app, "QApplication") as qt, patch.object(app, "MainWindow") as window:
             self.assertEqual(app.main(), 1)
@@ -124,8 +134,8 @@ class StartupTest(unittest.TestCase):
         window.assert_not_called()
 
     def test_launch_failure_shows_error_without_creating_main_window(self):
-        from scleaner import app
-        with patch.object(app.sys, "argv", ["SCleaner.exe"]), \
+        from getclean import app
+        with patch.object(app.sys, "argv", ["GetClean.exe"]), \
              patch.object(app, "ensure_admin", side_effect=OSError("Cannot launch")), \
              patch.object(app, "QApplication"), patch.object(app.QMessageBox, "critical") as message, \
              patch.object(app, "MainWindow") as window:

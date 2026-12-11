@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scleaner.models import Finding
-from scleaner.registry import RegistryCleaner, UNINSTALL, digest, executable, reg_text
-from scleaner.storage import Storage
+from getclean.models import Finding
+from getclean.registry import RegistryCleaner, UNINSTALL, digest, executable, reg_text
+from getclean.storage import Storage
 
 
 class Key:
@@ -68,7 +68,7 @@ class RegistryTest(unittest.TestCase):
         self.fixtures.mkdir(parents=True, exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(dir=self.fixtures)
         self.root = Path(self.temp.name)
-        self.storage = Storage(self.root / "SCleaner")
+        self.storage = Storage(self.root / "GetClean")
         self.values = [["DisplayName", "Old App", 1], ["InstallLocation", "C:\\Gone", 1], ["UninstallString", '"C:\\Gone\\uninstall.exe" /S', 1]]
         self.registry = RegistryCleaner(self.storage)
         self.registry.api = FakeRegistry(self.values.copy())
@@ -84,7 +84,7 @@ class RegistryTest(unittest.TestCase):
             self.assertEqual(len(copies), 1)
             self.assertIn("Windows Registry Editor Version 5.00", copies[0].read_text(encoding="utf-16"))
         self.registry.api.before_delete = check_backup
-        with patch("scleaner.registry.definitely_missing", return_value=True):
+        with patch("getclean.registry.definitely_missing", return_value=True):
             backup = self.registry.remove(self.item, "test-session")
         self.assertNotIn(self.item.registry["key"], self.registry.api.keys)
         self.registry.restore(backup)
@@ -93,7 +93,7 @@ class RegistryTest(unittest.TestCase):
             self.registry.restore(backup)
 
     def test_forged_backup_in_user_folder_is_not_restored(self):
-        with patch("scleaner.registry.definitely_missing", return_value=True):
+        with patch("getclean.registry.definitely_missing", return_value=True):
             backup = Path(self.registry.remove(self.item, "test-session"))
         data = json.loads(backup.read_text(encoding="utf-8"))
         data["values"].append(["UninstallString", "C:\\evil.exe", 1])
@@ -105,19 +105,19 @@ class RegistryTest(unittest.TestCase):
 
     def test_changed_record_is_not_deleted(self):
         self.registry.api.keys[self.item.registry["key"]].append(["New", "value", 1])
-        with patch("scleaner.registry.definitely_missing", return_value=True):
+        with patch("getclean.registry.definitely_missing", return_value=True):
             with self.assertRaisesRegex(ValueError, "изменилась"):
                 self.registry.remove(self.item, "test")
         self.assertIn(self.item.registry["key"], self.registry.api.keys)
 
     def test_backup_failure_prevents_registry_mutation(self):
-        with patch.object(self.storage, "write_json", side_effect=PermissionError("locked")), patch("scleaner.registry.definitely_missing", return_value=True):
+        with patch.object(self.storage, "write_json", side_effect=PermissionError("locked")), patch("getclean.registry.definitely_missing", return_value=True):
             with self.assertRaises(PermissionError):
                 self.registry.remove(self.item, "test")
         self.assertIn(self.item.registry["key"], self.registry.api.keys)
 
     def test_protected_components_are_not_candidates(self):
-        with patch("scleaner.registry.definitely_missing", return_value=True):
+        with patch("getclean.registry.definitely_missing", return_value=True):
             self.assertTrue(self.registry.candidate(self.values))
             for name, value, kind in (("WindowsInstaller", 1, 4), ("SystemComponent", 1, 4), ("Publisher", "Microsoft Corporation", 1), ("ParentKeyName", "Parent", 1)):
                 self.assertFalse(self.registry.candidate(self.values + [[name, value, kind]]))

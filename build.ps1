@@ -8,9 +8,9 @@ if (-not (Test-Path -LiteralPath $pythonExecutable)) {
 if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed.' }
 & $pythonExecutable -m unittest discover -s tests
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
-# Work files go to TEMP so build\ holds only SCleaner.exe.
-& $pythonExecutable -m PyInstaller --noconfirm --distpath build --workpath (Join-Path $env:TEMP 'SCleaner-pyinstaller') SCleaner.spec
+# Work files go to TEMP so build\ holds only GetClean.exe.
+& $pythonExecutable -m PyInstaller --noconfirm --distpath build --workpath (Join-Path $env:TEMP 'GetClean-pyinstaller') GetClean.spec
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 & $pythonExecutable tools\verify_executable.py
 if ($LASTEXITCODE -ne 0) { throw 'Packaged executable verification failed.' }
-Write-Output 'Ready: build\SCleaner.exe'
+Write-Output 'Ready: build\GetClean.exe'
