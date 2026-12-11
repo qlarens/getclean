@@ -61,7 +61,9 @@ class UITest(unittest.TestCase):
     def wait_worker(self):
         deadline = time.monotonic() + 10
         while self.window.busy and time.monotonic() < deadline:
-            QTest.qWait(10)
+            # QTest.qWait can hold the GIL and starve the worker QThread; sleep releases it.
+            APP.processEvents()
+            time.sleep(0.01)
         self.assertFalse(self.window.busy, "Background operation timed out")
 
     def test_navigation_and_minimum_window_layout(self):
